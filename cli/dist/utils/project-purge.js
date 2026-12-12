@@ -194,7 +194,6 @@ export function removeProjectArtifacts(artifacts, docker = defaultDocker, option
         try {
             docker([...prefix, ...names]);
             result.removed[kind].push(...names);
-            continue;
         }
         catch (err) {
             const done = removedInBatch(kind, err, names);
