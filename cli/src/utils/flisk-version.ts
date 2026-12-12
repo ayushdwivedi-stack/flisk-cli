@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROJECT_JSON } from "./constants.js";
+import { compareSemver } from "./semver.js";
 
 type FloorWarning = {
   deprecationWarning?: string;
@@ -151,6 +152,16 @@ function compareVersions(left: number[], right: number[]): number {
   return 0;
 }
 
+function compareRunningVersion(current: string, required: string): number | null {
+  const version = current.trim();
+  const match =
+    /^v?(\d+\.\d+\.\d+)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(
+      version,
+    );
+  // The shared comparer also accepts two-component versions. CLI builds always have a patch version.
+  return match?.[1] && toParts(match[1]) ? compareSemver(version, required) : null;
+}
+
 function readProjectConfig(projectRoot: string): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(
@@ -249,11 +260,9 @@ export function evaluateFliskVersionFloor(
     };
   }
 
-  // The running CLI may be a prerelease or v-prefixed build; only the pinned floor is strict.
-  const currentMatch = currentVersion.match(/(\d+)\.(\d+)\.(\d+)/);
-  const current = currentMatch ? currentMatch.slice(1).map(Number) : null;
   const requiredText = required.join(".");
-  const meets = current !== null && compareVersions(current, required) >= 0;
+  const comparison = compareRunningVersion(currentVersion, requiredText);
+  const meets = comparison !== null && comparison >= 0;
 
   if (!meets) {
     return {
@@ -314,9 +323,7 @@ export function evaluateFliskVersionPin(
     }
   }
 
-  const current = parseExactVersion(currentVersion);
-
-  if (current && compareVersions(pin.parts, current.parts) === 0) {
+  if (compareRunningVersion(currentVersion, pin.value) === 0) {
     return {
       status: "ok",
       required: pin.value,

@@ -26,6 +26,28 @@ const ICON_512_PNG = Buffer.from(
   'base64'
 );
 
+// Names a client may use to reach /mcp: the loopback names, the *.localhost names Traefik routes, and this service's own
+// name on the Docker network. Any other Host or Origin (a DNS-rebinding page, a machine on the LAN) is refused.
+function isLocalName(hostname: string) {
+  return ['localhost', '127.0.0.1', '[::1]', '${name}'].includes(hostname) || hostname.endsWith('.localhost');
+}
+
+function isAllowedHost(host: string | undefined) {
+  try {
+    return isLocalName(new URL('http://' + (host ?? '')).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedOrigin(origin: string) {
+  try {
+    return isLocalName(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
 // A new McpServer per request keeps the endpoint stateless, so there is no session to lose when the container restarts.
 function buildServer() {
   const server = new McpServer({
@@ -91,6 +113,15 @@ export const httpServer = createServer(async (req, res) => {
 
   // MCP over Streamable HTTP. Clients POST JSON-RPC here.
   if (path === '/mcp') {
+    // DNS-rebinding guard: a page on another site can reach this server, but it cannot send a local Host or Origin.
+    const origin = req.headers.origin;
+    if (!isAllowedHost(req.headers.host) || (origin !== undefined && !isAllowedOrigin(String(origin)))) {
+      res.statusCode = 403;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Forbidden: Host or Origin is not local' }, id: null }));
+      return;
+    }
+
     if (req.method !== 'POST') {
       res.statusCode = 405;
       res.setHeader('allow', 'POST');
@@ -260,6 +291,22 @@ describe('${name} MCP protocol', () => {
     expect(res.headers.get('content-type')).toContain('application/json');
     const message = await res.json();
     expect(message.result.tools.map((tool: { name: string }) => tool.name)).toContain('echo');
+  });
+
+  it('refuses a foreign Host with 403 and serves a localhost Host with no Origin', async () => {
+    const foreign = await fetch(baseUrl + '/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', host: 'evil.example' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} }),
+    });
+    expect(foreign.status).toBe(403);
+
+    const local = await fetch(baseUrl + '/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', host: 'localhost:' + new URL(baseUrl).port },
+      body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} }),
+    });
+    expect(local.status).toBe(200);
   });
 
   it('answers GET /mcp with 405 and an Allow header', async () => {

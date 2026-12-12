@@ -166,8 +166,10 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
     const grep = options.grep === undefined ? undefined : compileLogGrep(options.grep);
     const context = Number(options.context ?? 0);
     const portText = options.port ?? process.env.TILT_PORT ?? String(STANDARD_PORTS.tiltUi);
-    if (!isValidPort(portText))
-        fail("USAGE", "--port must be a valid port number", 2);
+    if (!isValidPort(portText)) {
+        const portSource = options.port !== undefined ? "--port" : "TILT_PORT";
+        fail("USAGE", `${portSource} must be a valid port number`, 2);
+    }
     const tail = Number(options.tail);
     const after = options.after === undefined ? undefined : Number(options.after);
     const services = parseServiceNames(options.service) ?? [];

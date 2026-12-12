@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROJECT_JSON } from "./constants.js";
+import { compareSemver } from "./semver.js";
 /**
  * Evaluates both the repository's minimum supported CLI version and exact pin.
  * An exact pin takes precedence over a floor mismatch because it provides
@@ -82,6 +83,12 @@ function compareVersions(left, right) {
     }
     return 0;
 }
+function compareRunningVersion(current, required) {
+    const version = current.trim();
+    const match = /^v?(\d+\.\d+\.\d+)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version);
+    // The shared comparer also accepts two-component versions. CLI builds always have a patch version.
+    return match?.[1] && toParts(match[1]) ? compareSemver(version, required) : null;
+}
 function readProjectConfig(projectRoot) {
     try {
         const parsed = JSON.parse(readFileSync(join(projectRoot, ".flisk", PROJECT_JSON), "utf-8"));
@@ -159,11 +166,9 @@ export function evaluateFliskVersionFloor(projectRoot, currentVersion) {
             ...warning,
         };
     }
-    // The running CLI may be a prerelease or v-prefixed build; only the pinned floor is strict.
-    const currentMatch = currentVersion.match(/(\d+)\.(\d+)\.(\d+)/);
-    const current = currentMatch ? currentMatch.slice(1).map(Number) : null;
     const requiredText = required.join(".");
-    const meets = current !== null && compareVersions(current, required) >= 0;
+    const comparison = compareRunningVersion(currentVersion, requiredText);
+    const meets = comparison !== null && comparison >= 0;
     if (!meets) {
         return {
             status: "too-old",
@@ -209,8 +214,7 @@ export function evaluateFliskVersionPin(projectRoot, currentVersion) {
             };
         }
     }
-    const current = parseExactVersion(currentVersion);
-    if (current && compareVersions(pin.parts, current.parts) === 0) {
+    if (compareRunningVersion(currentVersion, pin.value) === 0) {
         return {
             status: "ok",
             required: pin.value,

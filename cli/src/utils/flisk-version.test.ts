@@ -157,6 +157,7 @@ describe("minTdkVersion compatibility", () => {
     expect(evaluateFliskVersionFloor(projectRoot, "1.3.80")).toMatchObject({
       status: "malformed",
       message: expect.stringContaining("latest"),
+      fix: expect.stringContaining("Set minTdkVersion"),
     });
   });
 });
@@ -285,6 +286,18 @@ describe("evaluateFliskVersionFloor with a prerelease CLI", () => {
       JSON.stringify({ minFliskVersion: "1.4.0" }),
     );
     expect(evaluateFliskVersionFloor(root, "1.4.28-rc.1").status).toBe("ok");
+  });
+});
+
+describe("running version normalization for pins and floors", () => {
+  it.each([
+    ["1.4.80-rc.1", "too-old", "mismatch"],
+    ["v1.4.80", "ok", "ok"],
+    ["1.4.80", "ok", "ok"],
+  ])("checks %s against a stable floor and pin", (current, floor, pin) => {
+    writeProjectJson({ minFliskVersion: "1.4.80", pinnedFliskVersion: "1.4.80" });
+    expect(evaluateFliskVersionFloor(projectRoot, current).status).toBe(floor);
+    expect(evaluateFliskVersionPin(projectRoot, current).status).toBe(pin);
   });
 });
 

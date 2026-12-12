@@ -483,6 +483,18 @@ describe("flisk logs --json", () => {
     expect(args).toEqual(expect.arrayContaining(["--port", "9999"]));
   });
 
+  it.each([
+    ["TILT_PORT", [], "TILT_PORT must be a valid port number"],
+    ["--port", ["--port", "abc"], "--port must be a valid port number"],
+  ])("names %s when the bad port came from it", async (_, args, message) => {
+    process.env.TILT_PORT = "abc";
+    const { envelope, code } = await run(...args);
+    expect(code).toBe(2);
+    expect(envelope.errors[0].code).toBe("USAGE");
+    expect(envelope.errors[0].message).toBe(message);
+    expect(tilt.runTilt).not.toHaveBeenCalled();
+  });
+
   it("falls back to standard Tilt UI port (10350) when no port specified", async () => {
     tilt.runTilt.mockResolvedValueOnce(ok(""));
     await run();

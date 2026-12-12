@@ -27,6 +27,8 @@ export const CREDENTIALS = [
 	credential("VITE_WEBHOOK", `${"whsec"}_${mixed(32)}`, "webhook signing secret"),
 	credential("VITE_JWT", `${"eyJ"}${mixed(20)}.${"eyJ"}${mixed(20)}.${mixed(20)}`, "JWT"),
 	credential("VITE_DB", `postgres://admin:${mixed(12)}@db.internal/app`, "URL with credentials"),
+	credential("VITE_DB", `pub_postgres://admin:${mixed(12)}@db.internal/app`, "URL with credentials behind a pub_ prefix"),
+	credential("VITE_X", `example${mixed(16)}`, "example-prefixed token"),
 	credential("NEXT_PUBLIC_AUTH_SECRET", mixed(32), "secret-named variable"),
 	credential("VITE_ADMIN_PASSWORD", mixed(16), "password-named variable"),
 ];

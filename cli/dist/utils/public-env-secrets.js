@@ -10,7 +10,13 @@ import { discoverResourcesFromRoot } from "./services.js";
  * Public variable prefixes that get bundled into client-side JavaScript.
  */
 export function isPublicEnvVar(name) {
-    return name.startsWith("NEXT_PUBLIC_") || name.startsWith("VITE_");
+    return (name.startsWith("NEXT_PUBLIC_") ||
+        name.startsWith("VITE_") ||
+        name.startsWith("REACT_APP_") ||
+        // SvelteKit and Astro
+        name.startsWith("PUBLIC_") ||
+        name.startsWith("EXPO_PUBLIC_") ||
+        name.startsWith("NUXT_PUBLIC_"));
 }
 /**
  * Known publishable prefix patterns. Values with these prefixes are public by design
@@ -33,18 +39,18 @@ const PUBLISHABLE_PREFIXES = [
 const PLACEHOLDER_PATTERNS = [
     /^sk_(test|live)_x+$/i,
     /^sk_test_x$/i,
-    /^your[-_](api[-_]key|secret|token|password|cred)/i,
-    /^my[-_](api[-_]key|secret|token|password|cred)/i,
-    /^test[-_](api[-_]key|secret|token|password|cred)/i,
-    /^dummy[-_]?(token|key|secret)?/i,
-    /^fake[-_]?(token|key|secret)?/i,
-    /^example[-_]?(token|key|secret)?/i,
-    /^sample[-_]?(token|key|secret)?/i,
-    /^(change|replace)[-_]me/i,
-    /^insert[-_]key/i,
-    /<[^>]+>/,
-    /\[[^\]]+\]/,
-    /\{[^}]+\}/,
+    /^your[-_](api[-_]key|secret|token|password|cred)(.*)$/i,
+    /^my[-_](api[-_]key|secret|token|password|cred)(.*)$/i,
+    /^test[-_](api[-_]key|secret|token|password|cred)(.*)$/i,
+    /^dummy[-_]?(token|key|secret)?$/i,
+    /^fake[-_]?(token|key|secret)?$/i,
+    /^example[-_]?(token|key|secret)?$/i,
+    /^sample[-_]?(token|key|secret)?$/i,
+    /^(change|replace)[-_]me(.*)$/i,
+    /^insert[-_]key(.*)$/i,
+    /^<[^>]+>$/,
+    /^\[[^\]]+\]$/,
+    /^\{[^}]+\}$/,
     /^xxx+$/i,
     /^\.\.\.+$/,
 ];
@@ -54,7 +60,11 @@ const PLACEHOLDER_PATTERNS = [
  */
 const HIGH_CONFIDENCE_SECRET_PATTERNS = [
     // Stripe secret / restricted keys (sk_live_..., sk_test_..., rk_live_..., rk_test_...)
-    /^(sk|rk)_(live|test)_[0-9a-zA-Z]{14,}$/,
+    // The token may be followed by template noise (for example `{1}`), so match the token prefix.
+    /^(sk|rk)_(live|test)_[0-9a-zA-Z]{14,}/,
+    // Placeholder words glued to a long token-like suffix are real-looking keys, not placeholders
+    // (for example `exampleAbCdEf0123456789ZZ`).
+    /^(example|fake|sample|dummy)[-_]?[A-Za-z0-9]{16,}$/i,
     // OpenAI API keys
     /^sk-(proj|svcacct|admin)-[A-Za-z0-9_-]{20,}$/,
     /^sk-[a-zA-Z0-9]{32,}$/,
@@ -83,8 +93,9 @@ const HIGH_CONFIDENCE_SECRET_PATTERNS = [
     /-----BEGIN (RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/,
     // JSON Web Tokens (3 base64url segments separated by dots)
     /^eyJ[A-Za-z0-9-_=]+\.eyJ[A-Za-z0-9-_=]+\.[A-Za-z0-9-_.+/=]+$/,
-    // URLs containing credentials (e.g. https://user:password@host)
-    /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/\s:@]+:[^/\s:@]+@/,
+    // URLs containing credentials (e.g. https://user:password@host). Scheme underscores are allowed
+    // so prefixed URLs such as `pub_postgres://user:password@host` are still caught.
+    /^[a-zA-Z][a-zA-Z0-9+._-]*:\/\/[^/\s:@]+:[^/\s:@]+@/,
     // Generic secret prefixes followed by 16+ alphanumeric characters
     /^(secret|sec)[_-][A-Za-z0-9]{16,}$/i,
 ];
@@ -109,10 +120,12 @@ const IGNORED_SCAN_DIRS = new Set([
  *
  * Designed to be deterministic, explainable, and resilient against false positives:
  * - Empty or short values (< 8 chars) are ignored.
+ * - High-confidence credential patterns are flagged first, before publishable prefixes and placeholders,
+ *   so a real key cannot hide behind a `pub_` prefix or a `{...}` template suffix.
  * - Known publishable prefixes (pk_, publishable_, etc.) are allowed.
  * - Documentation placeholders (sk_test_x, <...>, etc.) are ignored.
  * - Ordinary configuration (PascalCase feature flags, kebab-case config, URLs, build IDs) is allowed.
- * - High-confidence credential patterns and sensitive variable names with token-shaped values are flagged.
+ * - Sensitive variable names with token-shaped values are flagged.
  */
 export function isSecretLookingValue(rawValue, varName) {
     const value = rawValue.trim();
@@ -127,12 +140,17 @@ export function isSecretLookingValue(rawValue, varName) {
     if (/^-?\d+(\.\d+)?$/.test(value)) {
         return false;
     }
-    // 3. Known publishable prefixes (pk_live_..., pk_test_..., publishable_...)
+    // 3. High-confidence secret patterns win over publishable-prefix and placeholder shortcuts
+    for (const pattern of HIGH_CONFIDENCE_SECRET_PATTERNS) {
+        if (pattern.test(value))
+            return true;
+    }
+    // 4. Known publishable prefixes (pk_live_..., pk_test_..., publishable_...)
     for (const prefix of PUBLISHABLE_PREFIXES) {
         if (lower.startsWith(prefix))
             return false;
     }
-    // 4. Placeholders & example tokens (sk_test_x, <YOUR_KEY>, replace_me, dummy, etc.)
+    // 5. Placeholders & example tokens (sk_test_x, <YOUR_KEY>, replace_me, dummy, etc.)
     for (const pattern of PLACEHOLDER_PATTERNS) {
         if (pattern.test(value))
             return false;
@@ -140,18 +158,13 @@ export function isSecretLookingValue(rawValue, varName) {
     if (/\b(placeholder|replace_me|change_me|your_key|my_key|fake_key|dummy_key|sample_key)\b/i.test(value)) {
         return false;
     }
-    // 5. File paths
+    // 6. File paths
     if (value.startsWith("/") ||
         value.startsWith("./") ||
         value.startsWith("../") ||
         value.startsWith("~/") ||
         /^[a-zA-Z]:\\/.test(value)) {
         return false;
-    }
-    // 6. High-confidence secret patterns (evaluated before generic text heuristics)
-    for (const pattern of HIGH_CONFIDENCE_SECRET_PATTERNS) {
-        if (pattern.test(value))
-            return true;
     }
     // 7. Explicit sensitive variable name with token-shaped value
     if (varName && SENSITIVE_VAR_NAME_PATTERN.test(varName)) {
@@ -282,7 +295,7 @@ export function findProjectEnvFiles(projectRoot) {
 }
 /**
  * Scans discovered project environment files for secret-looking values assigned to
- * public variables (NEXT_PUBLIC_* and VITE_*).
+ * public variables (NEXT_PUBLIC_*, VITE_*, REACT_APP_*, PUBLIC_*, EXPO_PUBLIC_* and NUXT_PUBLIC_*).
  *
  * Redaction guarantee: Returned findings contain ONLY variableName, filePath, and relativeFilePath.
  * Secret values are never retained in findings or returned structures.
@@ -316,8 +329,9 @@ export function scanPublicEnvSecrets(projectRoot) {
     return findings;
 }
 /**
- * Flisk doctor check: inspects project environment files and flags NEXT_PUBLIC_*
- * and VITE_* variables that hold secret-looking values.
+ * Flisk doctor check: inspects project environment files and flags public variables
+ * (NEXT_PUBLIC_*, VITE_*, REACT_APP_*, PUBLIC_*, EXPO_PUBLIC_*, NUXT_PUBLIC_*) that
+ * hold secret-looking values.
  *
  * Warning-only by default: didPass is true and isWarning is true when strict is false,
  * preserving flisk doctor exit code 0.
@@ -341,6 +355,6 @@ export function checkPublicEnvSecrets(projectRoot = findProjectRoot() ?? process
         didPass: !strict,
         isWarning: !strict,
         message: `Potential secret-looking values detected in public environment variables: ${formatted}`,
-        fix: "Move secrets to server-side variables or API routes. Public variables (NEXT_PUBLIC_*, VITE_*) are embedded into client bundles.",
+        fix: "Move secrets to server-side variables or API routes. Public variables (NEXT_PUBLIC_*, VITE_*, REACT_APP_*, PUBLIC_*, EXPO_PUBLIC_*, NUXT_PUBLIC_*) are embedded into client bundles.",
     };
 }

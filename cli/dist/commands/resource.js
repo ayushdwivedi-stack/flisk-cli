@@ -1004,7 +1004,7 @@ function printFrontendFrameworks() {
  * The stack a new project's first resource lands in. Re-exported from constants.
  */
 export { DEFAULT_STACK_NAME };
-/** Marker for "no --stack given"; an omitted flag asks which stack to use instead of picking one. */
+/** Placeholder stack name while --stack is omitted; the stack prompt or existing stacks replace it. */
 const STACK_OPTION_SENTINEL = "default";
 /**
  * Builds the "For example" command from the parts the user typed, plus
@@ -1361,10 +1361,10 @@ export const resourceCommand = addProjectOption(addResourceListHint(addYesOption
         }
         assertValid(validateStackName(options.stack ?? STACK_OPTION_SENTINEL));
         let stackName = options.stack ?? STACK_OPTION_SENTINEL;
-        // An explicit `--stack default` with name and --type given is already answered: no prompt
-        // without a terminal (#5349); omitted stack keeps its existing behavior.
-        const stackAnsweredWithoutTerminal = hasAllInputs && !assumeYes && !process.stdin.isTTY;
-        if (stackName === STACK_OPTION_SENTINEL && !stackAnsweredWithoutTerminal) {
+        // Only an omitted --stack asks which stack to use. An explicit `--stack default` is a stack
+        // name like any other (#805), so the option's value source decides, not the string.
+        const isStackGiven = command.getOptionValueSource("stack") === "cli";
+        if (!isStackGiven) {
             const existingResources = allResources;
             const stackSet = new Set();
             for (const r of existingResources) {
