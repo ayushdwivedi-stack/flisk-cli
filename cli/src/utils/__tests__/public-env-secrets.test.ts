@@ -79,11 +79,15 @@ const SYNTHETIC_PRIVATE_KEY = makeKey([
 
 describe("public env secret detection", () => {
   describe("isPublicEnvVar", () => {
-    it("flags NEXT_PUBLIC_ and VITE_ variables as public", () => {
+    it("flags variables from every framework's public prefix", () => {
       expect(isPublicEnvVar("NEXT_PUBLIC_API_URL")).toBe(true);
       expect(isPublicEnvVar("NEXT_PUBLIC_STRIPE_KEY")).toBe(true);
       expect(isPublicEnvVar("VITE_APP_TITLE")).toBe(true);
       expect(isPublicEnvVar("VITE_AUTH_TOKEN")).toBe(true);
+      expect(isPublicEnvVar("REACT_APP_STRIPE_SECRET")).toBe(true);
+      expect(isPublicEnvVar("PUBLIC_API_URL")).toBe(true);
+      expect(isPublicEnvVar("EXPO_PUBLIC_API_KEY")).toBe(true);
+      expect(isPublicEnvVar("NUXT_PUBLIC_API_BASE")).toBe(true);
     });
 
     it("ignores server-side and standard backend variables", () => {
@@ -93,7 +97,7 @@ describe("public env secret detection", () => {
       expect(isPublicEnvVar("STRIPE_SECRET_KEY")).toBe(false);
       expect(isPublicEnvVar("OPENAI_API_KEY")).toBe(false);
       expect(isPublicEnvVar("API_KEY")).toBe(false);
-      expect(isPublicEnvVar("PUBLIC_API_KEY")).toBe(false);
+      expect(isPublicEnvVar("PUBLICKEY_VALUE")).toBe(false);
     });
   });
 
@@ -162,6 +166,18 @@ describe("public env secret detection", () => {
     it("flags URLs with embedded credentials", () => {
       expect(isSecretLookingValue(SYNTHETIC_URL_CREDS)).toBe(true);
       expect(isSecretLookingValue("postgres://user:pass1234@db:5432/app")).toBe(true);
+    });
+
+    it("flags credentialed URLs even when they use a publishable-looking prefix", () => {
+      expect(isSecretLookingValue("pub_postgres://u:p@h/db", "VITE_X")).toBe(true);
+      expect(isSecretLookingValue("public_postgres://u:p@h/db", "VITE_X")).toBe(true);
+    });
+
+    it("flags high-confidence keys hidden behind placeholder-looking words or template suffixes", () => {
+      expect(isSecretLookingValue("exampleAbCdEf0123456789ZZ", "VITE_X")).toBe(true);
+      expect(isSecretLookingValue(["sk", "_live_", "a".repeat(16), "{1}"].join(""), "VITE_X")).toBe(
+        true,
+      );
     });
 
     it("flags sensitive variable names containing token values", () => {
@@ -348,6 +364,28 @@ describe("public env secret detection", () => {
         expect(JSON.stringify(finding)).not.toContain(SYNTHETIC_STRIPE_LIVE);
         expect(JSON.stringify(finding)).not.toContain(SYNTHETIC_OPENAI_KEY);
       }
+    });
+
+    it("scans REACT_APP_, PUBLIC_, EXPO_PUBLIC_ and NUXT_PUBLIC_ variables", () => {
+      writeFileSync(
+        join(tempDir, ".env"),
+        [
+          `REACT_APP_STRIPE_SECRET=${SYNTHETIC_STRIPE_LIVE}`,
+          `PUBLIC_STRIPE_SECRET=${SYNTHETIC_STRIPE_LIVE}`,
+          `EXPO_PUBLIC_STRIPE_SECRET=${SYNTHETIC_STRIPE_LIVE}`,
+          `NUXT_PUBLIC_STRIPE_SECRET=${SYNTHETIC_STRIPE_LIVE}`,
+          "PUBLIC_API_URL=https://api.example.com",
+        ].join("\n"),
+      );
+
+      const findings = scanPublicEnvSecrets(tempDir);
+      const varNames = findings.map((f) => f.variableName).sort();
+      expect(varNames).toEqual([
+        "EXPO_PUBLIC_STRIPE_SECRET",
+        "NUXT_PUBLIC_STRIPE_SECRET",
+        "PUBLIC_STRIPE_SECRET",
+        "REACT_APP_STRIPE_SECRET",
+      ]);
     });
 
     it("handles malformed dotenv lines safely without crashing", () => {

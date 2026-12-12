@@ -131,7 +131,7 @@ function listSourceFiles(dir, out = [], depth = 0) {
  * registerTool({ name: "x" }), server.tool("x") or mcp.tool("x") on an MCP server object, and
  * Python @mcp.tool / @mcp.tool(...) decorators. A .tool("x") call on any other object is not counted.
  */
-export function readToolsAndPrompts(resourceDir) {
+export function readToolsAndPrompts(resourceDir, warnings) {
     const tools = new Set();
     const prompts = new Set();
     const toolPatterns = [
@@ -147,7 +147,14 @@ export function readToolsAndPrompts(resourceDir) {
         /@\w+\.prompt\b[^\n]*\n[^\S\n]*(?:async[^\S\n]+)?def[^\S\n]+(\w+)/g,
     ];
     for (const file of listSourceFiles(resourceDir)) {
-        const text = fs.readFileSync(file, "utf-8");
+        let text;
+        try {
+            text = fs.readFileSync(file, "utf-8");
+        }
+        catch {
+            warnings?.push(`Skipped unreadable source: ${path.relative(resourceDir, file)}`);
+            continue;
+        }
         for (const re of toolPatterns)
             for (const m of text.matchAll(re))
                 tools.add(m[1]);

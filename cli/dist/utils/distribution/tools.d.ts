@@ -16,7 +16,7 @@ export declare function channelsForResource(resource: DiscoveredResource): reado
  * registerTool({ name: "x" }), server.tool("x") or mcp.tool("x") on an MCP server object, and
  * Python @mcp.tool / @mcp.tool(...) decorators. A .tool("x") call on any other object is not counted.
  */
-export declare function readToolsAndPrompts(resourceDir: string): {
+export declare function readToolsAndPrompts(resourceDir: string, warnings?: string[]): {
     tools: string[];
     prompts: string[];
 };
