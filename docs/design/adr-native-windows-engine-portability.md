@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-11
-**Related:** [Maintainers' decision: native Windows runtime execution](native-windows-runtime-decision.md) (the gates G1–G6 are defined there), [ADR: Customer growth and the local-only scope](adr-growth-beyond-local-dev.md)
+**Related:** [Maintainers' decision: native Windows runtime execution](native-windows-runtime-decision.md) (the gates G1–G6 are defined there), ADR: Customer growth and the local-only scope (not in this repository)
 
 ## Context
 
