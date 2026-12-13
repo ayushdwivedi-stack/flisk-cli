@@ -4,6 +4,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+- Port reservation for `flisk resource` reads the `service.json` files on disk again instead of the per-root discovery cache, so two creates can no longer take the same port after the cache was filled (#4023, regression from #878).
 - Vite frontend scaffolds use the engine's generated image and no longer ship a standalone Dockerfile that requires missing Vite configuration or scripts (#826).
 - The MCP `up` tool keeps one log per project in the temp dir: a new start replaces the project's earlier `flisk-mcp-up-*.log`, and the log is removed when the start fails (an error result, an exit without a result, or a spawn error) as it already was on success. Only the log of a start still running when the wait ends is kept and returned. While it waits, `up` reads only the bytes appended since its last poll instead of the whole log every 250 ms (#891).
 - `discoverServiceManifestPaths` now shares the per-root discovery cache with `discoverResourcesWithProblems` and `clearDiscoveryResultCache`, so commands like `flisk config regenerate` and `flisk up --dry-run` walk the project tree once instead of multiple times (#878).
