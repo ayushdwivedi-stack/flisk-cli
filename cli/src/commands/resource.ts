@@ -643,6 +643,10 @@ export function createServiceJson(
     // block would point at a Dockerfile that does not exist.
     delete base.build;
   }
+  if (type === "frontend" && framework?.kind !== "server") {
+    // The engine builds Vite SPAs with generated configs and serves dist from its own image.
+    delete base.build;
+  }
 
   return {
     ...base,
@@ -2870,6 +2874,7 @@ This file contains the resource configuration for Flisk.
       // Prepare file generation tasks
       const prismaEnabled = requestedFeatures.includes("prisma");
       const drizzleEnabled = requestedFeatures.includes("drizzle");
+      const isViteFrontend = resourceType === "frontend" && frontendFramework?.kind !== "server";
       const serviceJson = createServiceJson(
         resourceName,
         resourceType as CreatableResourceType,
@@ -2954,7 +2959,9 @@ This file contains the resource configuration for Flisk.
           description: "Generating biome.json",
           emoji: "🧹",
         },
-        {
+      ];
+      if (!isViteFrontend) {
+        tasks.push({
           type: "text",
           filename: "Dockerfile",
           content: getDockerfileTemplate(
@@ -2963,8 +2970,8 @@ This file contains the resource configuration for Flisk.
           ),
           description: "Generating Dockerfile",
           emoji: "🐳",
-        },
-      ];
+        });
+      }
 
       // Add source files based on resource type
       if (resourceType === "backend" || resourceType === "mcp" || resourceType === "agent") {
@@ -3333,7 +3340,7 @@ This file contains the resource configuration for Flisk.
       if (needsLocalScaffold) {
         console.log(
           chalk.yellow(
-            `\n⚠️  This project runs as local processes, but ${resourceName} has a Dockerfile and cannot join \`flisk up\`.\n` +
+            `\n⚠️  This project runs as local processes, but ${resourceName} ${isViteFrontend ? "uses a container" : "has a Dockerfile"} and cannot join \`flisk up\`.\n` +
               `   Delete it and run again with --local:  flisk resource ${resourceName}${resourceType === "backend" ? "" : ` --type ${resourceType}`} --local --yes`,
           ),
         );

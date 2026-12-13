@@ -995,14 +995,15 @@ describe("flisk create (the real CLI, no terminal)", () => {
     expect(run.stdout).not.toContain("npm run dev");
   });
 
-  it("the Docker route still writes the container-based project", () => {
+  it("the Docker route still writes the container-based project, without a standalone Vite Dockerfile", () => {
     const run = runFlisk(["create", "shop", "--runtime", "docker", "--yes"], {
       cwd: dirOf(),
       timeout: 180_000,
     });
     expect(run.status, run.stdout + run.stderr).toBe(0);
     const web = join(dirOf(), "shop", "services", "main", "shop-web");
-    expect(existsSync(join(web, "Dockerfile"))).toBe(true);
+    expect(existsSync(join(web, "Dockerfile"))).toBe(false);
+    expect(existsSync(join(web, "service.json"))).toBe(true);
     expect(existsSync(join(web, "vite.config.ts"))).toBe(false);
     expect(run.stdout).toContain("flisk up main");
     expect(run.stdout).toMatch(/Docker and Tilt/);

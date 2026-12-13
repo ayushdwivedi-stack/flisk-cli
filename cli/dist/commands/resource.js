@@ -413,6 +413,10 @@ export function createServiceJson(name, type, stack, port, extraFeatures = [], f
         // block would point at a Dockerfile that does not exist.
         delete base.build;
     }
+    if (type === "frontend" && framework?.kind !== "server") {
+        // The engine builds Vite SPAs with generated configs and serves dist from its own image.
+        delete base.build;
+    }
     return {
         ...base,
         $schema: SERVICE_MANIFEST_SCHEMA_URL,
@@ -2151,6 +2155,7 @@ This file contains the resource configuration for Flisk.
         // Prepare file generation tasks
         const prismaEnabled = requestedFeatures.includes("prisma");
         const drizzleEnabled = requestedFeatures.includes("drizzle");
+        const isViteFrontend = resourceType === "frontend" && frontendFramework?.kind !== "server";
         const serviceJson = createServiceJson(resourceName, resourceType, stackName, assignedPort, [...(dddEnabled ? ["ddd"] : []), ...requestedFeatures], scaffoldFrameworkId, options.language === undefined ? undefined : backendLanguage?.id, agentConfig, basePath);
         const packageJson = createPackageJson(resourceName, resourceType, scaffoldFrameworkId, prismaEnabled, agentConfig, drizzleEnabled, scaffoldProjectName(projectRoot));
         if (prismaEnabled && resourceType === "backend") {
@@ -2209,14 +2214,16 @@ This file contains the resource configuration for Flisk.
                 description: "Generating biome.json",
                 emoji: "🧹",
             },
-            {
+        ];
+        if (!isViteFrontend) {
+            tasks.push({
                 type: "text",
                 filename: "Dockerfile",
                 content: getDockerfileTemplate(serviceJson.port, isHealthCheckDisabled(serviceJson) ? undefined : healthCheckPathOf(serviceJson)),
                 description: "Generating Dockerfile",
                 emoji: "🐳",
-            },
-        ];
+            });
+        }
         // Add source files based on resource type
         if (resourceType === "backend" || resourceType === "mcp" || resourceType === "agent") {
             // The /health/db route is only written into the Bun + Hono template (the default framework).
@@ -2503,7 +2510,7 @@ This file contains the resource configuration for Flisk.
             (resourceType === "frontend" || resourceType === "backend" || resourceType === "agent") &&
             isNativeProject(allResources);
         if (needsLocalScaffold) {
-            console.log(chalk.yellow(`\n⚠️  This project runs as local processes, but ${resourceName} has a Dockerfile and cannot join \`flisk up\`.\n` +
+            console.log(chalk.yellow(`\n⚠️  This project runs as local processes, but ${resourceName} ${isViteFrontend ? "uses a container" : "has a Dockerfile"} and cannot join \`flisk up\`.\n` +
                 `   Delete it and run again with --local:  flisk resource ${resourceName}${resourceType === "backend" ? "" : ` --type ${resourceType}`} --local --yes`));
         }
         console.log(chalk.gray(`\nNext steps:`));
