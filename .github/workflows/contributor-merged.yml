@@ -1,7 +1,8 @@
 name: 🤖 BOT | Community | Contributor merged
 
 # Posts one thank-you on a community PR when it is merged, and the same full note
-# (rank, badges, next issues) on each issue that PR fixed. Maintainer and bot PRs are skipped.
+# (rank, badges, next issues) on each issue that PR fixed. Maintainer and bot PRs are skipped. MEMBER is not skipped:
+# contributors are org members, so maintainers are named by login.
 #
 # pull_request_target runs from the base branch with a write token, so this job never
 # checks out or runs PR code. Everything it reads (title, labels, author) is used only
@@ -30,7 +31,7 @@ jobs:
       github.event_name == 'workflow_dispatch' || (
       github.event.pull_request.merged == true &&
       github.event.pull_request.user.type == 'User' &&
-      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) &&
+      !contains(fromJSON('["OWNER","COLLABORATOR"]'), github.event.pull_request.author_association) &&
       !contains(fromJSON('["kburym","odykyi"]'), github.event.pull_request.user.login))
     runs-on: ubuntu-26.04
     timeout-minutes: 5
