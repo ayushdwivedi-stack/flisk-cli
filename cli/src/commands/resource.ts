@@ -391,7 +391,7 @@ export function resolveBasePath(value: string | undefined): string | undefined {
   if (isValidBasePath(basePath)) return normalizeBasePath(basePath);
   const suggestion = suggestBasePath(value);
   throw new FliskError(
-    `--base-path must be a path such as /storefront (lower-case letters, digits, "-" and "/"), not ${JSON.stringify(value)}.`,
+    `--base-path must be a path such as /storefront (letters, digits, "-", "_", ".", "~" and "/"), not ${JSON.stringify(value)}.`,
     [
       `Try --base-path ${suggestion}`,
       "Or leave --base-path out to use the service name as the default route (such as /web)",

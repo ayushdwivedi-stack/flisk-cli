@@ -19,6 +19,7 @@ import {
 } from "../../utils/capabilities.js";
 import { CONTAINER_RUNTIME_CHECK } from "../../utils/constants.js";
 import type { DiskRuntime } from "../../utils/disk-guard.js";
+import { createDoctorSourceScan } from "../../utils/doctor/source-scan.js";
 import { hasFailedActions } from "../../utils/doctor-fix.js";
 import {
   createDoctorProbeEnvironment,
@@ -242,6 +243,7 @@ export async function runDoctor(options: DoctorOptions): Promise<void> {
     cachedExec,
     manifestTypoNotes,
     probeEnv,
+    sourceScan: createDoctorSourceScan(),
     dockerProbeTimeout,
     diskRuntime,
     execSync,
