@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { makeResource } from "../../../test-support/index.js";
 import type { DiscoveredResource, ServiceRuntimeState } from "../../../types/index.js";
-import { failStrictStatus, strictNotReady } from "../not-ready.js";
+import { failStrictStatus, strictNotReady, strictNotReadyForRun } from "../not-ready.js";
 
 const typed = (name: string, type: string) =>
   ({ ...makeResource(name, type), type }) as DiscoveredResource;
@@ -77,6 +77,42 @@ describe("strictNotReady", () => {
   it("counts a database that runs its own container like any service", () => {
     expect(strictNotReady([db], { db: state("pending") })).toEqual(["db"]);
     expect(strictNotReady([db], { db: state("error") })).toEqual(["db"]);
+  });
+});
+
+describe("strictNotReadyForRun", () => {
+  it("names a stopped service when another is ready (#601)", () => {
+    expect(
+      strictNotReadyForRun([web, api], { web: state("ready"), api: state("stopped") }, 2),
+    ).toEqual(["api"]);
+  });
+
+  it("names stopped and failing services together, in discovery order", () => {
+    expect(
+      strictNotReadyForRun(
+        [web, api, worker],
+        { web: state("stopped"), api: state("error"), worker: state("ready") },
+        3,
+      ),
+    ).toEqual(["web", "api"]);
+  });
+
+  it("returns null when every service is stopped", () => {
+    expect(
+      strictNotReadyForRun([web, api], { web: state("stopped"), api: state("stopped") }, 2),
+    ).toBeNull();
+  });
+
+  it("does not name a service that simply has not started when another is ready", () => {
+    expect(
+      strictNotReadyForRun([web, api], { web: state("ready"), api: state("unknown") }, 2),
+    ).toEqual([]);
+  });
+
+  it("returns null when locally disabled services leave nothing to launch", () => {
+    expect(
+      strictNotReadyForRun([], { web: state("stopped"), api: state("stopped") }, 2),
+    ).toBeNull();
   });
 });
 

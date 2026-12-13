@@ -5,8 +5,9 @@
 import * as fs from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import pkg from "../../../package.json" with { type: "json" };
+import { buildProgram } from "../../boot/program.js";
 import { createTempDir, runFlisk } from "../../test-support/index.js";
-import { listedCommandNames, showDemoHelp, showHelp } from "../help.js";
+import { COMMAND_GROUPS, listedCommandNames, showDemoHelp, showHelp } from "../help.js";
 import { openCommand } from "../open.js";
 import { getRegisteredCommands } from "../registry.js";
 
@@ -14,6 +15,35 @@ import { getRegisteredCommands } from "../registry.js";
 const NOT_LISTED = new Set<string>();
 
 describe("flisk --help", () => {
+  it("prints one root help screen for root options without a command", () => {
+    const dir = createTempDir();
+    try {
+      const help = runFlisk(["--help"], { cwd: dir });
+      expect(help.status).toBe(0);
+      expect(help.stderr).toBe("");
+
+      for (const args of [
+        ["--verbose"],
+        ["--dir=example"],
+        ["--dir", "example"],
+        ["--project=example"],
+        ["--project", "example"],
+      ]) {
+        const result = runFlisk(args, { cwd: dir });
+        expect(result.status, args.join(" ")).toBe(0);
+        expect(result.stderr, args.join(" ")).toBe("");
+        expect(result.stdout, args.join(" ")).toBe(help.stdout);
+      }
+
+      const globalOptions = help.stdout.split("Global Options:")[1]?.split("\n\n")[0];
+      for (const option of buildProgram().options.filter((candidate) => !candidate.hidden)) {
+        expect(globalOptions).toContain(option.flags);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("describes resource, status and open consistently with their behavior", () => {
     const logs: string[] = [];
     const logSpy = vi.spyOn(console, "log").mockImplementation((...args) => {
@@ -56,6 +86,25 @@ describe("flisk --help", () => {
       .filter((name) => !NOT_LISTED.has(name) && !listed.has(name));
 
     expect(missing, "add a row to COMMAND_GROUPS in commands/help.ts").toEqual([]);
+  });
+
+  it("documents every command in the root help with a cheat-sheet heading", () => {
+    const cheatSheet = fs.readFileSync(
+      new URL("../../../../docs/cheat-sheet.md", import.meta.url),
+      "utf8",
+    );
+    const headings = [...cheatSheet.matchAll(/^#{2,6} `flisk ([^`]+)`/gm)].map(
+      ([, command]) => command,
+    );
+    const commands = COMMAND_GROUPS.flatMap((group) =>
+      group.commands.map(({ name }) => name.split(",")[0].trim()),
+    );
+    const missing = commands.filter(
+      (command) =>
+        !headings.some((heading) => heading === command || heading.startsWith(`${command} `)),
+    );
+
+    expect(missing, "add a command heading to docs/cheat-sheet.md").toEqual([]);
   });
 
   it("lists the maintainers command under Utilities", () => {
@@ -110,7 +159,8 @@ describe("flisk --help", () => {
       showDemoHelp();
       const output = logs.join("\n");
       expect(output).toContain("Usage: flisk demo [options]");
-      expect(output).toContain("--project <dir>");
+      expect(output).toContain("--dir <path>");
+      expect(output).toContain("Deprecated alias for --dir <path>");
       expect(output).toContain("--keep");
       expect(output).toContain("--no-docker");
       expect(output).toContain("-y, --yes");
@@ -127,7 +177,7 @@ describe("flisk --help", () => {
       expect(res.status).toBe(0);
       expect(res.stdout).toMatch(/demo\s+Clone, boot and open a small app/);
       expect(res.stdout).toContain("--no-docker");
-      expect(res.stdout).toContain("--project <dir>");
+      expect(res.stdout).toContain("--dir <path>");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -144,7 +194,7 @@ describe("flisk --help", () => {
         expect(res.status).toBe(0);
         expect(res.stdout).toContain("Usage: flisk demo [options]");
         expect(res.stdout).toContain("--no-docker");
-        expect(res.stdout).toContain("--project <dir>");
+        expect(res.stdout).toContain("--dir <path>");
         expect(res.stdout).toContain("~/.flisk/flisk-demo");
         expect(res.stdout).toMatch(/remove|delete/i);
         expect(res.stdout).not.toContain("Project Level");
@@ -160,7 +210,7 @@ describe("flisk --help", () => {
     try {
       const res = runFlisk(["unknown-command-xyz"], { cwd: dir });
       expect(res.status).toBe(2);
-      expect(res.stderr).toContain("error: unknown command 'unknown-command-xyz'");
+      expect(res.stderr).toContain("Unknown command 'unknown-command-xyz'");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -171,7 +221,7 @@ describe("flisk --help", () => {
     try {
       const res = runFlisk(["help", "unknown-target-xyz"], { cwd: dir });
       expect(res.status).toBe(2);
-      expect(res.stderr).toContain("error: unknown command 'unknown-target-xyz'");
+      expect(res.stderr).toContain("Unknown command 'unknown-target-xyz'");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

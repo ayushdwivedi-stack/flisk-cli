@@ -15,7 +15,7 @@ fi
 
 # Install hooks
 echo "🔧 Installing pre-commit hooks..."
-pre-commit install
+pre-commit install --hook-type pre-commit --hook-type pre-push
 
 # Run fast tests to verify everything works
 echo "🧪 Running fast tests to verify setup..."
@@ -26,10 +26,11 @@ else
 fi
 
 echo ""
-echo "✅ Setup complete! Pre-commit hooks are now installed."
+echo "Setup complete! Pre-commit and pre-push hooks are installed."
 echo ""
 echo "Usage:"
 echo "  git commit        # Runs fast tests automatically"
+echo "  git push          # Runs make test-shell automatically"
 echo "  make test-fast    # Run fast tests manually"
 echo "  make test-generator # Run generator-specific tests"
 echo "  pre-commit run --all-files  # Run all hooks manually"

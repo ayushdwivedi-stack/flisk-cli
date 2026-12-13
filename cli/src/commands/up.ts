@@ -56,7 +56,7 @@ export const upCommand = addProjectOption(new Command("up"), "up")
   )
   .option(
     "--only <services...>",
-    "Start only these services plus what the Tiltfile enables for them (their dependsOn services and shared infrastructure). With a stack, names must belong to that stack; dependencies may cross stacks",
+    "Start only these services plus what the Tiltfile enables for them (their dependsOn services and shared infrastructure). Names are space- or comma-separated. With a stack, names must belong to that stack; dependencies may cross stacks",
   )
   .option(
     "--profile <names...>",

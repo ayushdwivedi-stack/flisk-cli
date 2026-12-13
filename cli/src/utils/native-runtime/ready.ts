@@ -3,6 +3,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { connect } from "node:net";
 import { commandProgram } from "../native-service.js";
+import { findOnPath } from "../which.js";
 import type { NativeServicePlan } from "./plan.js";
 
 /**
@@ -64,10 +65,14 @@ export function isPortListening(port: number, timeoutMs = 1_000): Promise<boolea
   });
 }
 
-async function healthCheckStatus(url: string): Promise<number | null> {
+async function healthCheckStatus(
+  url: string,
+  onFailedStatus?: (status: number) => void,
+): Promise<number | null> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(2_000), redirect: "manual" });
     await response.body?.cancel();
+    if (response.status >= 400) onFailedStatus?.(response.status);
     return response.status < 400 ? response.status : null;
   } catch {
     return null;
@@ -83,6 +88,7 @@ async function healthCheckStatus(url: string): Promise<number | null> {
 export async function probeServiceReady(
   plan: Pick<NativeServicePlan, "healthUrl" | "port" | "healthCheckDisabled"> &
     Partial<Pick<NativeServicePlan, "readiness" | "cwd" | "env">>,
+  onFailedStatus?: (status: number) => void,
 ): Promise<number | null> {
   const readiness = plan.healthCheckDisabled ? undefined : plan.readiness;
   if (readiness?.kind === "port") {
@@ -91,7 +97,7 @@ export async function probeServiceReady(
   if (readiness?.kind === "command") {
     return (await readinessCommandPasses(readiness.command, plan)) ? 0 : null;
   }
-  if (plan.healthUrl) return healthCheckStatus(plan.healthUrl);
+  if (plan.healthUrl) return healthCheckStatus(plan.healthUrl, onFailedStatus);
   return plan.port !== undefined && (await isPortListening(plan.port)) ? 0 : null;
 }
 
@@ -104,6 +110,7 @@ export async function waitForServiceReady(
     timeoutMs?: number;
     intervalMs?: number;
     onStatus?: (status: number) => void;
+    onFailedStatus?: (status: number) => void;
     /** True once the service has finished on its own terms (a one-shot that exited 0): ready without a probe. */
     isFinished?: () => boolean;
   },
@@ -118,7 +125,7 @@ export async function waitForServiceReady(
   while (Date.now() < deadline) {
     if (options.isFinished?.()) return true;
     if (!options.isAlive()) return false;
-    const status = await probeServiceReady(plan);
+    const status = await probeServiceReady(plan, options.onFailedStatus);
     if (status !== null) {
       if (status > 0) options.onStatus?.(status);
       return true;
@@ -132,14 +139,27 @@ export async function waitForServiceReady(
 }
 
 /** What a service that never became ready was waiting for. */
-export function notReadyReason(plan: NativeServicePlan): string {
+export function notReadyReason(plan: NativeServicePlan, lastFailedStatus?: number): string {
   if (plan.readiness?.kind === "port") return `nothing listening on port ${plan.readiness.port}`;
   if (plan.readiness?.kind === "command") {
     return `healthCheck.command never exited 0: ${plan.readiness.command.join(" ")}`;
   }
-  if (plan.healthUrl) return `no answer from ${plan.healthUrl}`;
+  if (plan.healthUrl) {
+    return lastFailedStatus === undefined
+      ? `no answer from ${plan.healthUrl}`
+      : `${plan.healthUrl} returned HTTP ${lastFailedStatus}`;
+  }
   if (plan.port !== undefined) return `nothing listening on port ${plan.port}`;
   return "the process exited before it was ready";
+}
+
+/**
+ * Whether a program is on the PATH the service itself runs with (its own `PATH` from service.json or the .env, else
+ * this process's). The shell that runs the command looks there, not in the flisk process's PATH (#116).
+ */
+export function serviceOnPath(plan: Pick<NativeServicePlan, "env">): (program: string) => boolean {
+  const pathEnv = plan.env.PATH ?? plan.env.Path ?? process.env.PATH ?? process.env.Path ?? "";
+  return (program) => findOnPath(program, pathEnv) !== null;
 }
 
 /**
@@ -147,10 +167,16 @@ export function notReadyReason(plan: NativeServicePlan): string {
  * program the service runs so the person sees what to install instead of a generic "kept exiting" (#4678).
  * A `"restart": "no"` service ran once and stopped, so its reason names how it ended instead (#5120).
  */
-export function missingProgramReason(plan: NativeServicePlan, lastExitCode: number | null): string {
+export function missingProgramReason(
+  plan: NativeServicePlan,
+  lastExitCode: number | null,
+  onPath: (program: string) => boolean = serviceOnPath(plan),
+): string {
   if (lastExitCode === 127) {
     const program = commandProgram(plan.command);
-    if (program) return `runs ${program}, which is not installed`;
+    // A program that is on PATH is not the missing one: the shell ran it, and a tool it started (`vite` for `bun run dev`) was not found.
+    if (program && !onPath(program)) return `runs ${program}, which is not installed`;
+    if (program) return "a command it runs was not found; see its output above";
   }
   if (!plan.restart) {
     return lastExitCode === null
@@ -161,9 +187,15 @@ export function missingProgramReason(plan: NativeServicePlan, lastExitCode: numb
 }
 
 /** The "command not found" clause for an exit note, empty when the command does not name a single program. */
-export function missingProgramNote(plan: NativeServicePlan): string {
+export function missingProgramNote(
+  plan: NativeServicePlan,
+  onPath: (program: string) => boolean = serviceOnPath(plan),
+): string {
   const program = commandProgram(plan.command);
-  return program ? `: ${plan.name} runs ${program}, which is not installed` : "";
+  if (!program) return "";
+  return onPath(program)
+    ? `: ${plan.name} ran ${program}, and a command it runs was not found; see its output above`
+    : `: ${plan.name} runs ${program}, which is not installed`;
 }
 
 /** Why a service's first start reported not-ready. */
@@ -172,10 +204,11 @@ export function startFailureReason(
   gaveUp: boolean,
   lastExitCode: number | null,
   readyTimeoutMs?: number,
+  lastFailedStatus?: number,
 ): string {
   if (plan.job) return "the job did not exit 0; see its output above";
   if (gaveUp) return missingProgramReason(plan, lastExitCode);
-  return `not ready after ${Math.round((readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS) / 1000)}s (${notReadyReason(plan)})`;
+  return `not ready after ${Math.round((readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS) / 1000)}s (${notReadyReason(plan, lastFailedStatus)})`;
 }
 
 /** Runs a `healthCheck.command` once from the service folder with its env; true when it exits 0. */

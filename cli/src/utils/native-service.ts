@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import type { DiscoveredResource } from "../types/index.js";
+import { FliskError } from "./errors.js";
 import { isPlainObject } from "./is-plain-object.js";
 import { isNativeContainerService } from "./native-container.js";
 
@@ -154,11 +155,27 @@ export function formatMixedRuntimeRefusal(
   nativeNames: string[],
   containerNames: string[],
   typoNotes: readonly string[] = [],
+  sharedDatabaseNames: readonly string[] = [],
 ): string {
+  if (sharedDatabaseNames.length > 0 && containerNames.length === 0) {
+    return [
+      `This run mixes services that run as local processes (${nativeNames.join(", ")}) with shared database resource${sharedDatabaseNames.length === 1 ? "" : "s"} (${sharedDatabaseNames.join(", ")}), which require the Docker/Tilt runtime.`,
+      "A local-process run can start a standalone container only from a ready-made `image` (for example `flisk resource <name> --type byo --image postgres:17 --port 5432`); a shared `database` resource cannot join it.",
+      "Replace the shared database resource with an image-backed `byo` service, run only the local services with `--only`, or remove `command` from the local services to run everything in Docker.",
+      ...typoNotes,
+    ].join("\n");
+  }
+  const dbNote =
+    sharedDatabaseNames.length > 0
+      ? [
+          `Shared database resource${sharedDatabaseNames.length === 1 ? "" : "s"} (${sharedDatabaseNames.join(", ")}) also require the Docker/Tilt runtime.`,
+        ]
+      : [];
   return [
     `This run mixes services that run as local processes (${nativeNames.join(", ")}) with services that run in Docker (${containerNames.join(", ")}).`,
     "A local-process run can start containers only from a ready-made `image` (a database, a cache); a service built from a Dockerfile cannot join it.",
     "Give the Docker services an `image` instead of a Dockerfile, give every service a `command`, or remove `command` from the local services to run everything in Docker.",
+    ...dbNote,
     ...typoNotes,
   ].join("\n");
 }
@@ -194,6 +211,18 @@ export function isNativeProject(resources: readonly DiscoveredResource[]): boole
   );
 }
 
+/**
+ * True when a project runs its services as local processes: at least one service declares a
+ * `command` and every other service is a ready-made image container (a mixed run, which still
+ * needs Docker for those). An image-only project is not local-runtime: it takes the Docker path,
+ * so it keeps the full configuration (#119). Vacuously true when there are no services, so a
+ * blank project is local-runtime too. A local-runtime project needs only the `version`, `project`
+ * and `discovery` blocks of `.flisk/project.json` (#119).
+ */
+export function isLocalRuntime(resources: readonly DiscoveredResource[]): boolean {
+  return resources.length === 0 || isNativeProject(resources);
+}
+
 /** The program a shell command runs first (`node` for `PORT=1 node server.js`), or null when it cannot be told. */
 export function commandProgram(command: string): string | null {
   const words = command.trim().split(/\s+/);
@@ -204,4 +233,27 @@ export function commandProgram(command: string): string | null {
     return /^[A-Za-z0-9_./@+-]+$/.test(word) ? word : null;
   }
   return null;
+}
+
+/**
+ * The refusal for the shared Postgres in a local-process project. It has no ready-made image, so it cannot join a
+ * local run, and `flisk up` refuses to mix it with the services that declare `command`. `flisk tool add postgresql` and
+ * `flisk resource --type database --framework postgres` both refuse with it, before anything is written or printed as a
+ * next step that would fail. `toolId` and `name` build the command to run again once the project runs in Docker.
+ */
+export function sharedPostgresRefusal(
+  title: string,
+  toolId: string,
+  name: string,
+  projectName: string | undefined,
+): FliskError {
+  const project = projectName ? ` "${projectName}"` : "";
+  return new FliskError(
+    `${title} cannot be added to this local-process project: the shared Postgres has no ready-made image, so \`flisk up\` would refuse to mix it with the services that run locally. Nothing was written.`,
+    [
+      "Use a database with a ready-made image instead: flisk tool add mysql --yes (or flisk tool add mongodb --yes).",
+      `To switch project${project} to Docker, remove \`command\` from each service.json, or create it again with: flisk create ${projectName ?? "my-app"} --runtime docker --yes`,
+      `Then run: flisk tool add ${toolId} ${name}`,
+    ],
+  );
 }

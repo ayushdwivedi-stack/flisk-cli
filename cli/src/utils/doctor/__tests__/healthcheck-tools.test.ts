@@ -141,7 +141,7 @@ describe("checkHealthCheckTools", () => {
       fakeDocker({ "postgres:16": {}, "nginx:1": {} }),
     );
     expect(result.name).toBe("Health check tools");
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
   });
 
@@ -182,7 +182,7 @@ describe("checkHealthCheckTools", () => {
       healthCheck: { command: ["wget", "-q", "http://127.0.0.1/"] },
     });
     const result = await checkHealthCheckTools(root, fakeDocker({}));
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain("not pulled locally");
   });

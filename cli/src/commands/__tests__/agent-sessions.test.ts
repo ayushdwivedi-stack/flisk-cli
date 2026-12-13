@@ -20,9 +20,12 @@ import {
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const cliPath = path.join(repoRoot, "cli", "bin", "flisk.js");
+// The launcher prefers the gitignored cli/dist-bundle/ when it exists, which can be a stale
+// local build. Tests that check the committed build run cli/dist/cli.js directly instead.
+const distCliPath = path.join(repoRoot, "cli", "dist", "cli.js");
 
-function runFlisk(args: string[], cwd: string) {
-  return spawnSync(process.execPath, [cliPath, ...args], {
+function runFlisk(args: string[], cwd: string, entry: string = cliPath) {
+  return spawnSync(process.execPath, [entry, ...args], {
     cwd,
     encoding: "utf-8",
   });
@@ -368,6 +371,7 @@ describe("flisk agent sessions", () => {
       }
       expect(seen.length).toBeGreaterThanOrEqual(2);
       expect(output).toContain("Refreshing every 2s. Ctrl+C to stop.");
+      expect(output).not.toContain("\x1b[2J\x1b[H");
       expect(output.match(/Sessions for bot:/g)?.length).toBeGreaterThanOrEqual(1);
     } finally {
       child.kill("SIGINT");
@@ -375,6 +379,41 @@ describe("flisk agent sessions", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   }, 20_000);
+
+  it("ends a watch cleanly when the pipe reader closes after the first snapshot", async () => {
+    const { server, port } = await agentServer(200, LISTED);
+    const tmp = agentProject(4999);
+    const child = spawn(process.execPath, [cliPath, "agent", "sessions", "bot", "--watch"], {
+      cwd: tmp,
+      env: { ...process.env, FLISK_SERVICE_BASE_URL: `http://127.0.0.1:${port}` },
+    });
+    let output = "";
+    let stderr = "";
+    let readerClosed = false;
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+      if (!readerClosed && output.includes("Sessions for bot:")) {
+        readerClosed = true;
+        child.stdout.destroy();
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    try {
+      for (let i = 0; i < 100 && child.exitCode === null && child.signalCode === null; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(readerClosed).toBe(true);
+      expect(child.exitCode, stderr).toBe(0);
+      expect(child.signalCode).toBeNull();
+      expect(stderr).toBe("");
+    } finally {
+      child.kill("SIGINT");
+      server.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 15_000);
 
   it("keeps UNKNOWN_RESOURCE ahead of any request when --session-id is omitted", async () => {
     const { envelope } = await runEnvelopeCase(envelopeProject, ["nonexistent"]);
@@ -441,7 +480,7 @@ describe("flisk agent sessions", () => {
   for (const [label, status, body, code] of [
     ["a 502 from the gateway", 502, "Bad Gateway", "AGENT_NOT_RUNNING"],
     ["a plain-text 404 from the gateway", 404, "404 page not found", "AGENT_NOT_RUNNING"],
-    ["a JSON 404 from the agent", 404, '{"error":"no such session"}', "AGENT_REQUEST_FAILED"],
+    ["a JSON 404 from the agent", 404, '{"error":"no such session"}', "SESSION_NOT_FOUND"],
   ] as const) {
     it(`reports ${code} for ${label}`, async () => {
       const server = http.createServer((_req, res) => {
@@ -790,7 +829,8 @@ describe("flisk agent sessions", () => {
           `http://127.0.0.1:${port}`,
         );
         expect(res.status).toBe(1);
-        expect(res.stderr).toContain("Agent returned 404: session_not_found");
+        expect(res.stderr).toContain('Session "s-missing" not found on agent "bot".');
+        expect(res.stderr).toContain("flisk agent sessions bot");
       } finally {
         server.close();
         fs.rmSync(tmp, { recursive: true, force: true });
@@ -863,6 +903,27 @@ describe("flisk agent list", () => {
     }
   });
 
+  it("uses agent wording and an agent sessions hint in the text view, not generic resource wording", () => {
+    const tmp = createTempProject({
+      stacks: {
+        shop: {
+          bot: { appType: "agent", port: 4999 },
+          api: { appType: "backend", port: 4000 },
+        },
+      },
+    });
+    try {
+      const humanRes = runFlisk(["agent", "list"], tmp, distCliPath);
+      expect(humanRes.status).toBe(0);
+      expect(humanRes.stdout).toContain("Found 1 agent resource:");
+      expect(humanRes.stdout).not.toContain("Found 1 resource");
+      expect(humanRes.stdout).toContain('"flisk agent sessions <resource>"');
+      expect(humanRes.stdout).not.toContain("--ports");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it("prints an empty list and exits 0 in a project with no agents", () => {
     const tmp = createTempProject({
       stacks: {
@@ -881,7 +942,7 @@ describe("flisk agent list", () => {
 
       const humanRes = runFlisk(["agent", "list"], tmp);
       expect(humanRes.status).toBe(0);
-      expect(humanRes.stdout).toContain('No resources found with type "agent".');
+      expect(humanRes.stdout).toContain("No agents found.");
       expect(humanRes.stdout).toContain("flisk resource <name> --type agent");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });

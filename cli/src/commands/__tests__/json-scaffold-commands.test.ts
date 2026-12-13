@@ -5,6 +5,7 @@
  * spawns the built CLI, so stdout is exactly what an agent reads (an in-process run would not see a write that bypasses
  * the console), and so Commander's kept option values cannot leak between cases. parseEnvelope asserts one line.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -137,14 +138,19 @@ describe("flisk stack --json", () => {
     expect(readJson(configPath).stack).toBe("api");
   }, 120_000);
 
-  it("refuses to prompt for resources and changes nothing", () => {
+  it("refuses a missing mode as a usage error before printing the screen", () => {
     const root = withUnassigned();
     const result = json(["stack", "api"], root);
-    expect(result.status).toBe(1);
+    expect(result.status).toBe(2);
+    // The screen is never drawn; stderr carries only the plain error message the JSON wrapper repeats.
+    expect(result.stderr.trim()).toBe(
+      "--json needs --list, <stack> --resources <name...>, or --remove --resources <name...>",
+    );
     expect(parseEnvelope(result.stdout).errors).toEqual([
       expect.objectContaining({
-        code: "COMMAND_FAILED",
-        message: "Interactive resource selection requires a TTY.",
+        code: "USAGE",
+        message:
+          "--json needs --list, <stack> --resources <name...>, or --remove --resources <name...>",
       }),
     ]);
     expect(readJson(join(root, "services", "web", "service.json")).stack).toBeUndefined();
@@ -284,11 +290,12 @@ describe("flisk project --json", () => {
 });
 
 describe("flisk config --json", () => {
-  it("regenerate --dry-run reports each master file's change and writes nothing", () => {
+  it("regenerate --dry-run reports each master file and runtime asset change and writes nothing", () => {
     const root = createTempProject({ projectJson: VALID_PROJECT_JSON });
     const result = json(["config", "regenerate", "--dry-run"], root);
     expect(result.status).toBe(0);
-    expect(parseEnvelope(result.stdout).data).toEqual({
+    const data = parseEnvelope(result.stdout).data;
+    expect(data).toEqual({
       dryRun: true,
       hasChanges: true,
       staleServiceOutputs: [],
@@ -297,8 +304,96 @@ describe("flisk config --json", () => {
         { file: "TILT_RESOURCE_DEFAULTS.star", status: "new", lineDiff: 0 },
         { file: "spec.master", status: "new", lineDiff: 0 },
       ],
+      runtimeAssets: expect.arrayContaining([
+        {
+          file: "shared-platform-engineering/docker-templates/install-deps.sh",
+          status: "new",
+          lineDiff: 0,
+        },
+      ]),
     });
     expect(existsSync(join(root, ".flisk", ".flisk-out", "spec.master"))).toBe(false);
+    expect(
+      existsSync(join(root, "shared-platform-engineering", "docker-templates", "install-deps.sh")),
+    ).toBe(false);
+  }, 120_000);
+
+  it("regenerate keeps a tracked docker-templates script unless --force is passed and reports it in --dry-run and --json (#354)", () => {
+    const root = createTempProject({ projectJson: VALID_PROJECT_JSON });
+    const git = (...args: string[]) => {
+      const res = spawnSync("git", args, { cwd: root, encoding: "utf-8" });
+      expect(res.status, `git ${args.join(" ")}: ${res.stderr}`).toBe(0);
+      return res.stdout;
+    };
+
+    // Seed once, modify install-deps.sh to simulate an older starter clone, and commit it.
+    expect(runFlisk(["config", "regenerate"], { cwd: root }).status).toBe(0);
+    const installDeps = join(
+      root,
+      "shared-platform-engineering",
+      "docker-templates",
+      "install-deps.sh",
+    );
+    const olderScript = "#!/bin/sh\necho older starter copy\n";
+    writeFileSync(installDeps, olderScript);
+    git("init");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "Test User");
+    git("add", "-f", "shared-platform-engineering/docker-templates/install-deps.sh");
+    git("commit", "-m", "commit starter install-deps.sh");
+
+    // Dry run (text) lists the kept tracked file and does not touch disk.
+    const dryText = runFlisk(["config", "regenerate", "--dry-run"], { cwd: root });
+    expect(dryText.status).toBe(0);
+    expect(dryText.stdout).toContain(
+      "kept shared-platform-engineering/docker-templates/install-deps.sh (differs from the engine copy; use --force to update)",
+    );
+    expect(readFileSync(installDeps, "utf-8")).toBe(olderScript);
+
+    // Dry run (--json) reports status: "kept" and writes nothing.
+    const dryJson = parseEnvelope(json(["config", "regenerate", "--dry-run"], root).stdout).data;
+    expect(dryJson.runtimeAssets).toContainEqual(
+      expect.objectContaining({
+        file: "shared-platform-engineering/docker-templates/install-deps.sh",
+        status: "kept",
+      }),
+    );
+
+    // Real regenerate without --force leaves the tracked file untouched and reports it as kept.
+    const regen = runFlisk(["config", "regenerate"], { cwd: root });
+    expect(regen.status).toBe(0);
+    expect(regen.stdout).toContain(
+      "kept shared-platform-engineering/docker-templates/install-deps.sh (differs from the engine copy; use --force to update)",
+    );
+    expect(regen.stdout).not.toContain(
+      "Copied: shared-platform-engineering/docker-templates → project root",
+    );
+    expect(readFileSync(installDeps, "utf-8")).toBe(olderScript);
+    expect(
+      git(
+        "status",
+        "--short",
+        "--",
+        "shared-platform-engineering/docker-templates/install-deps.sh",
+      ),
+    ).toBe("");
+
+    // Dry run with --force lists it as UPDATED without modifying disk.
+    const dryForce = runFlisk(["config", "regenerate", "--dry-run", "--force"], { cwd: root });
+    expect(dryForce.status).toBe(0);
+    expect(dryForce.stdout).toContain(
+      "shared-platform-engineering/docker-templates/install-deps.sh",
+    );
+    expect(dryForce.stdout).toContain("Status: UPDATED");
+    expect(readFileSync(installDeps, "utf-8")).toBe(olderScript);
+
+    // Real regenerate with --force updates the tracked file and prints Updated.
+    const forced = runFlisk(["config", "regenerate", "--force"], { cwd: root });
+    expect(forced.status).toBe(0);
+    expect(forced.stdout).toContain(
+      "✓ Updated: shared-platform-engineering/docker-templates/install-deps.sh",
+    );
+    expect(readFileSync(installDeps, "utf-8")).not.toBe(olderScript);
   }, 120_000);
 
   it("regenerate writes the files, after which a dry run finds nothing to change", () => {

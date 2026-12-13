@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFullProjectConfig } from "./project-e2e-helpers.js";
 
 // These spawn `flisk project` per test; the 5s default times out when the whole suite runs in parallel.
 vi.setConfig({ testTimeout: 60_000 });
@@ -41,10 +42,10 @@ describe("stack feature E2E", () => {
     const output = runFlisk(["project", "--yes"], projectRoot);
     expect(output).toContain("Generated: services/platform/database-management/docker-compose.yml");
 
-    const projectJson = JSON.parse(
-      readFileSync(join(projectRoot, ".flisk", "project.json"), "utf-8"),
+    const projectJson = readFullProjectConfig(projectRoot);
+    expect(readFileSync(join(projectRoot, ".flisk", "project.json"), "utf-8")).not.toContain(
+      "stack_features",
     );
-    expect(projectJson.stack_features).toBeUndefined();
     expect(projectJson.phases.pre_alpha.enabledStacks).toContain("database-management");
 
     const composePath = join(
@@ -79,7 +80,7 @@ describe("stack feature E2E", () => {
     runFlisk(["project", "--yes"], projectRoot);
 
     const projectJsonPath = join(projectRoot, ".flisk", "project.json");
-    const projectJson = JSON.parse(readFileSync(projectJsonPath, "utf-8"));
+    const projectJson = readFullProjectConfig(projectRoot);
     projectJson.phases.pre_alpha.enabledStacks = projectJson.phases.pre_alpha.enabledStacks.filter(
       (service: string) => service !== "database-management",
     );
@@ -97,7 +98,7 @@ describe("stack feature E2E", () => {
     runFlisk(["project", "--yes"], projectRoot);
 
     const projectJsonPath = join(projectRoot, ".flisk", "project.json");
-    const projectJson = JSON.parse(readFileSync(projectJsonPath, "utf-8"));
+    const projectJson = readFullProjectConfig(projectRoot);
     projectJson.phases.pre_alpha.enabledStacks.push("database-management");
     writeFileSync(projectJsonPath, `${JSON.stringify(projectJson, null, 2)}\n`);
 
@@ -130,9 +131,7 @@ describe("stack feature E2E", () => {
 
     runFlisk(["project", "--yes"], projectRoot);
 
-    const projectJson = JSON.parse(
-      readFileSync(join(projectRoot, ".flisk", "project.json"), "utf-8"),
-    );
+    const projectJson = readFullProjectConfig(projectRoot);
     expect(projectJson.phases.pre_alpha.enabledStacks).toContain("billing");
 
     const spec = readFileSync(join(projectRoot, ".flisk", ".flisk-out", "spec.master"), "utf-8");

@@ -8,7 +8,10 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanEnv, createTempProject, fliskBin } from "../../test-support/index.js";
 import type { HostPortPlan } from "../../types/index.js";
+import { probeHostPort } from "../../utils/doctor-runtime.js";
 import { writeSavedHostPortPlan } from "../../utils/host-port-config.js";
+import { writeNativeRunState } from "../../utils/native-runtime/state.js";
+import { tiltGetUiResources } from "../../utils/up-readiness/format.js";
 import { openUrl } from "../../utils/url-actions.js";
 import {
   type FrontendTarget,
@@ -17,11 +20,21 @@ import {
   listFrontendTargets,
   openFirstFrontend,
   pickReadyFrontend,
+  shouldWaitForFrontend,
 } from "../open.js";
 
 vi.mock("../../utils/url-actions.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../utils/url-actions.js")>()),
   openUrl: vi.fn(),
+}));
+// No Tilt answers unless a test says otherwise, so no test depends on what runs on this machine's Tilt port.
+vi.mock("../../utils/up-readiness/format.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/up-readiness/format.js")>()),
+  tiltGetUiResources: vi.fn(),
+}));
+vi.mock("../../utils/doctor-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/doctor-runtime.js")>()),
+  probeHostPort: vi.fn(),
 }));
 
 // Port 9 (discard) is closed on every machine, so nothing answers here.
@@ -61,6 +74,166 @@ function createShopProject(): string {
 describe("isFrontendReady", () => {
   it("is false when the URL does not answer", async () => {
     expect(await isFrontendReady("http://127.0.0.1:1/", 200)).toBe(false);
+  });
+});
+
+describe("shouldWaitForFrontend", () => {
+  beforeEach(() => {
+    vi.mocked(tiltGetUiResources).mockResolvedValue(null);
+    vi.mocked(probeHostPort).mockResolvedValue("free");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("does not wait for a container project when flisk up never ran and no Tilt answers", async () => {
+    expect(await shouldWaitForFrontend(createShopProject())).toBe(false);
+  });
+
+  it("waits for a container project when a Tilt answers", async () => {
+    vi.mocked(tiltGetUiResources).mockResolvedValue('{"items":[]}');
+    expect(await shouldWaitForFrontend(createShopProject())).toBe(true);
+  });
+
+  it("waits for a container project that flisk up started before its Tilt is listening", async () => {
+    const projectRoot = createShopProject();
+    writeSavedHostPortPlan(projectRoot, { ...SAVED_PLAN, tiltUi: 10350 });
+    expect(await shouldWaitForFrontend(projectRoot)).toBe(true);
+  });
+
+  it("prints that nothing is running, not that the stack is, when no Tilt answers", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("refused")));
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      logs.push(args.join(" "));
+    });
+    const url = await openFirstFrontend(createShopProject());
+    const output = logs.join("\n");
+    expect(url).toBeNull();
+    expect(output).toContain("Nothing is running. Start the stack with `flisk up`.");
+    expect(output).not.toContain("The stack is running");
+  });
+
+  it("keeps the Docker advice when Tilt answers but the ingress port is unreachable", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("refused")));
+    vi.mocked(tiltGetUiResources).mockResolvedValue('{"items":[]}');
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      logs.push(args.join(" "));
+    });
+    const run = openFirstFrontend(createShopProject());
+    await vi.advanceTimersByTimeAsync(121_000);
+    await run;
+    expect(logs.join("\n")).toContain("cannot reach port 80");
+  });
+
+  it("keeps waiting up to 120 s when Tilt answers and the frontend is not ready yet", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("refused")));
+    vi.mocked(tiltGetUiResources).mockResolvedValue('{"items":[]}');
+    vi.mocked(probeHostPort).mockResolvedValue("in-use");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    let finished = false;
+    const run = openFirstFrontend(createShopProject()).then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(finished).toBe(false);
+    await vi.advanceTimersByTimeAsync(61_000);
+    await run;
+    expect(finished).toBe(true);
+  });
+
+  it("does not wait for a native project when the running stack excludes the frontend", async () => {
+    const root = createTempProject({
+      projectJson: { project: { name: "s1" } },
+      stacks: {
+        web: {
+          "s1-web": { appType: "frontend", command: "npm run dev", port: 3000 },
+          w1: { appType: "worker", command: "node worker.js" },
+        },
+      },
+    });
+    writeNativeRunState(root, {
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      services: { w1: { pid: process.pid, ready: true } },
+    });
+
+    expect(await shouldWaitForFrontend(root)).toBe(false);
+  });
+
+  it("waits for a native project when the frontend is still starting in the running stack", async () => {
+    const root = createTempProject({
+      projectJson: { project: { name: "s1" } },
+      stacks: {
+        web: {
+          "s1-web": { appType: "frontend", command: "npm run dev", port: 3000 },
+          w1: { appType: "worker", command: "node worker.js" },
+        },
+      },
+    });
+    writeNativeRunState(root, {
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      services: {
+        w1: { pid: process.pid, ready: true },
+        "s1-web": { port: 3000, ready: false },
+      },
+    });
+
+    expect(await shouldWaitForFrontend(root)).toBe(true);
+  });
+
+  it("does not wait for a container project when Tilt lists all frontends as Disabled", async () => {
+    vi.mocked(tiltGetUiResources).mockResolvedValue(
+      JSON.stringify({
+        items: [
+          { metadata: { name: "orders-api" }, status: { disableStatus: { state: "Enabled" } } },
+          { metadata: { name: "admin" }, status: { disableStatus: { state: "Disabled" } } },
+          { metadata: { name: "storefront" }, status: { disableStatus: { state: "Disabled" } } },
+        ],
+      }),
+    );
+
+    expect(await shouldWaitForFrontend(createShopProject())).toBe(false);
+  });
+
+  it("fails immediately without waiting when the native run excludes the frontend", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockRejectedValue(new Error("refused"));
+    vi.stubGlobal("fetch", fetchMock);
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args.join(" "));
+    });
+    const root = createTempProject({
+      projectJson: { project: { name: "s1" } },
+      stacks: {
+        web: {
+          "s1-web": { appType: "frontend", command: "npm run dev", port: 3000 },
+          w1: { appType: "worker", command: "node worker.js" },
+        },
+      },
+    });
+    writeNativeRunState(root, {
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      services: { w1: { pid: process.pid, ready: true } },
+    });
+
+    // Resolves without advancing any timers: no 120 s wait occurs.
+    const url = await openFirstFrontend(root);
+
+    expect(url).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    const output = errors.join("\n");
+    expect(output).toContain("s1-web is not part of the running stack.");
+    expect(output).toContain("flisk up --force");
   });
 });
 
@@ -244,5 +417,54 @@ describe("flisk open --print, built CLI", () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it("fails within 2 s naming the frontend when the active native run excludes it", async () => {
+    const root = createTempProject({
+      projectJson: { project: { name: "s1" } },
+      stacks: {
+        web: {
+          "s1-web": { appType: "frontend", command: "npm run dev", port: 3000 },
+          w1: { appType: "worker", command: "node worker.js" },
+        },
+      },
+    });
+    writeNativeRunState(root, {
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      services: { w1: { pid: process.pid, ready: true } },
+    });
+
+    const started = Date.now();
+    const failure = await promisify(execFile)(process.execPath, [fliskBin, "open"], {
+      cwd: root,
+      env: cleanEnv({ NO_COLOR: "1" }),
+      timeout: 5_000,
+    }).then(
+      () => null,
+      (error: Error & { code?: number; stdout?: string; stderr?: string }) => error,
+    );
+    const elapsedMs = Date.now() - started;
+
+    expect(failure).not.toBeNull();
+    expect(failure?.code).toBe(1);
+    expect(elapsedMs).toBeLessThan(2_000);
+    expect(failure?.stderr).toContain("s1-web is not part of the running stack.");
+    expect(failure?.stderr).toContain("flisk up --force");
+  });
+
+  it("renders no-frontend errors with FliskError and suggests adding a frontend before flisk up", async () => {
+    const root = createTempProject();
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args.join(" "));
+    });
+    const url = await openFirstFrontend(root);
+    expect(url).toBeNull();
+    const output = errors.join("\n");
+    expect(output).toContain("❌ This project has no frontend service to open.");
+    expect(output).toContain(
+      "Add a frontend with `flisk resource`, then start the stack with `flisk up`.",
+    );
   });
 });

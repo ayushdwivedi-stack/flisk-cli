@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as tilt from "../../utils/tilt.js";
 
 const jsonOutput = vi.hoisted(() => ({ createJsonEmitter: vi.fn() }));
 vi.mock("../../utils/json-output.js", async (importOriginal) => ({
@@ -38,6 +39,38 @@ function makeRun(
 ): UpRun {
   return createUpRun(overrides.stackName, { ...BASE_OPTIONS, ...overrides.options });
 }
+
+describe("container startup dry-run command", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["/tmp/my project/Tiltfile", "'/tmp/my project/Tiltfile'"],
+    ["/tmp/project/Tiltfile", "/tmp/project/Tiltfile"],
+  ])("displays the same pasteable command in text and JSON for %s", async (path, quoted) => {
+    const startup = containerSteps.find((step) => step.name === "startup-plan");
+    const dryRun = containerSteps.find((step) => step.name === "dry-run");
+    if (!startup || !dryRun) throw new Error("Expected the startup plan and dry-run steps");
+    const args = ["-f", path, "--", "--focus=app", "api"];
+    const expected = `tilt up -f ${quoted} -- --focus=app api`;
+    vi.spyOn(tilt, "buildTiltUpArgs").mockReturnValue(args);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const text = makeRun({ options: { dryRun: true, quiet: true, only: ["api"] } });
+    await startup.run(text);
+    await dryRun.run(text);
+    expect(log.mock.calls.flat().join("\n")).toContain(`Would run: ${expected}`);
+
+    const json = makeRun({ options: { dryRun: true, quiet: true, only: ["api"] } });
+    const emit = vi.fn();
+    json.emit = emit;
+    await startup.run(json);
+    await dryRun.run(json);
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ command: expected }));
+    expect(json.tiltArgs).toEqual(args);
+  });
+});
 
 /** A step that records its name when it runs; the runner's ordering is the assertion. */
 function recorder(

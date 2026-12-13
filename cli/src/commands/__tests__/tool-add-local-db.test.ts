@@ -191,3 +191,55 @@ describe("flisk tool add: the project still runs after the database step", () =>
     expect(up.stdout + up.stderr).not.toContain("mixes services that run as local processes");
   });
 });
+
+describe("flisk resource: the shared Postgres in a local-process project (#549)", () => {
+  const databaseArgs = (extra: string[] = []) => [
+    "resource",
+    "db",
+    "--type",
+    "database",
+    "--framework",
+    "postgres",
+    "--yes",
+    ...extra,
+  ];
+
+  it("refuses what flisk tool add refuses, and writes nothing", () => {
+    const root = createTempProject({
+      projectJson: { project: { name: "shop", version: "1.0.0" } },
+      stacks: { app: nativeServices },
+    });
+    const result = runFlisk(databaseArgs(), { cwd: root });
+    const output = result.stdout + result.stderr;
+    expect(result.status, output).toBe(1);
+    expect(output).toContain("cannot be added to this local-process project");
+    expect(output).toContain("flisk create shop --runtime docker --yes");
+    expect(existsSync(join(root, "services", "app", "db", "service.json"))).toBe(false);
+    const up = runFlisk(["up", "--dry-run"], { cwd: root });
+    expect(up.stdout + up.stderr).not.toContain("mixes services that run as local processes");
+  });
+
+  it("refuses a dry run too, so the preview never promises a resource that would be refused", () => {
+    const root = createTempProject({
+      projectJson: { project: { name: "shop", version: "1.0.0" } },
+      stacks: { app: nativeServices },
+    });
+    const result = runFlisk(databaseArgs(["--dry-run"]), { cwd: root });
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(result.stdout + result.stderr).toContain(
+      "cannot be added to this local-process project",
+    );
+  });
+
+  it("still creates the database in a project that runs in Docker", () => {
+    const root = createTempProject({
+      projectJson: { project: { name: "shop", version: "1.0.0" } },
+      stacks: {
+        app: { api: { appName: "api", appType: "backend", port: 4000 } },
+      },
+    });
+    const result = runFlisk(databaseArgs(), { cwd: root });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(existsSync(join(root, "services", "app", "db", "service.json"))).toBe(true);
+  });
+});

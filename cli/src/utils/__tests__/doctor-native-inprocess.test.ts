@@ -56,7 +56,7 @@ describe("checkNativeServiceHealth while a native run is up", () => {
       [service("api", { port: 4100 })],
       500,
     );
-    expect(result).toMatchObject({ didPass: true, isSkipped: true });
+    expect(result).toMatchObject({ didPass: null, isSkipped: true });
     expect(isProcessAlive).toHaveBeenCalledWith(4242);
   });
 

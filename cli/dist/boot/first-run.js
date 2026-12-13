@@ -16,6 +16,6 @@ export async function runFirstRunMigration(argv) {
     console.log("\nCommands: flisk doctor | flisk project --yes | flisk --help");
     console.log("\nOne command from scratch (clones, boots and opens the browser):");
     console.log(`  npx -y @flisk-sh/flisk@latest demo   (no Docker? it runs a small demo as local processes)`);
-    console.log(`  npx -y @flisk-sh/flisk@latest restaurant --project=my-stack`);
+    console.log(`  npx -y @flisk-sh/flisk@latest restaurant --dir=my-stack`);
     return result.ok ? 0 : 1;
 }

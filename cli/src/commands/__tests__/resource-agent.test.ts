@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -191,6 +191,66 @@ async function assertLocalAgentScaffold(
 }
 
 describe.concurrent("flisk resource --type agent", () => {
+  for (const local of [false, true]) {
+    agentTest(
+      `keeps checkpoint files out of Git for a ${local ? "local" : "container"} agent`,
+      async ({ project: { root: projectRoot, dir } }) => {
+        const result = await runAgentCli(
+          [
+            "resource",
+            "ignore-agent",
+            "--type",
+            "agent",
+            "--stack",
+            "shop",
+            ...(local ? ["--local"] : []),
+          ],
+          projectRoot,
+        );
+        expect(result.status, result.stderr).toBe(0);
+        const serviceDir = dir("ignore-agent");
+        const stateDir = join(serviceDir, ".agent-state");
+        mkdirSync(stateDir, { recursive: true });
+        writeFileSync(join(stateDir, "fake-session.json"), '{"messages":["fake test data"]}');
+        writeFileSync(join(serviceDir, ".agent-state.json"), "source control");
+        const git = (args: string[]) =>
+          spawnSync("git", args, { cwd: projectRoot, encoding: "utf-8" });
+        expect(git(["init"]).status).toBe(0);
+        const pending = git([
+          "ls-files",
+          "--others",
+          "--exclude-standard",
+          "--",
+          "services/shop/ignore-agent",
+        ]);
+        expect(pending.status, pending.stderr).toBe(0);
+        expect(pending.stdout).not.toContain(".agent-state/fake-session.json");
+        expect(pending.stdout).toContain("src/index.ts");
+        expect(pending.stdout).toContain(".agent-state.json");
+        expect(
+          git(["check-ignore", "-q", "services/shop/ignore-agent/.agent-state/fake-session.json"])
+            .status,
+        ).toBe(0);
+      },
+      30_000,
+    );
+  }
+
+  agentTest(
+    "preserves an existing agent's custom ignore file when registering it again",
+    async ({ project: { root: projectRoot, dir } }) => {
+      const args = ["resource", "custom-ignore", "--type", "agent", "--stack", "shop"];
+      const first = await runAgentCli(args, projectRoot);
+      expect(first.status, first.stderr).toBe(0);
+      const ignorePath = join(dir("custom-ignore"), ".gitignore");
+      writeFileSync(ignorePath, "my-cache/\n");
+      const second = await runAgentCli(args, projectRoot);
+      expect(second.status, second.stderr).toBe(0);
+      expect(readFileSync(ignorePath, "utf-8")).toBe("my-cache/\n");
+    },
+    30_000,
+  );
+
   agentTest(
     "scaffolds a long-running agent with files durability by default",
     async ({ project: { root: projectRoot, dir, json } }) => {

@@ -35,6 +35,7 @@ const EXPECTED_VALUE_EXPORTS = [
   "NATIVE_STARTING_REASON",
   "nativeControlDir",
   "nativeLogPath",
+  "nativeRunIdsByService",
   "nativeRunStatePath",
   "nativeRuntimePorts",
   "nativeRuntimeUrls",

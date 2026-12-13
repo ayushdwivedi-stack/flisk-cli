@@ -15,11 +15,13 @@ export const rustBackendProvider = {
     gitignore: ["target/"],
     installHint: "cargo build   # optional: Docker builds the image for you",
     createFiles(name) {
+        // Cargo package names cannot start with a digit, but resource names can.
+        const packageName = /^[0-9]/.test(name) ? `app-${name}` : name;
         return [
             {
                 filename: "Cargo.toml",
                 content: `[package]
-name = "${name}"
+name = "${packageName}"
 version = "0.1.0"
 edition = "2021"
 

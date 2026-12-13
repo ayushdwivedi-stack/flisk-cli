@@ -79,7 +79,8 @@ vi.mock("../../utils/prompt.js", () => ({
   promptText: mocks.promptText,
   promptMultiSelect: mocks.promptMultiSelect,
 }));
-vi.mock("../../utils/formatting.js", () => ({
+vi.mock("../../utils/formatting.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/formatting.js")>()),
   showCancelled: mocks.showCancelled,
   showCommandHeader: mocks.showCommandHeader,
   showDetail: mocks.showDetail,
@@ -255,6 +256,18 @@ describe("project command action", () => {
     expect(config.project.name).toBe("my-app-v2");
   });
 
+  it("writes the trimmed local-runtime project.json for `project --yes` in an empty folder (#119)", async () => {
+    await runProject({ yes: true });
+
+    const raw = readFileSync(projectJsonPath(), "utf-8");
+    expect(JSON.parse(raw)).toEqual({
+      version: "1.0",
+      project: { name: expect.any(String), version: "1.0.0" },
+      discovery: { paths: ["services/*/*"] },
+    });
+    expect(raw.trimEnd().split("\n").length).toBeLessThan(15);
+  });
+
   it("reports a complete configuration in --check mode", async () => {
     writeProjectConfig(projectConfig(["platform"]));
     writeMasterConfigs();
@@ -309,6 +322,43 @@ describe("project command action", () => {
     expect(envelope.errors[0].suggestions).toContain(
       `Run \`flisk project --yes --path '${target}'\` to create the missing files`,
     );
+  });
+
+  it("fails --check when a service.json port disagrees with its Dockerfile (#617)", async () => {
+    writeProjectConfig(projectConfig(["main"]));
+    writeMasterConfigs();
+    const svcDir = join(root, "services", "main", "api");
+    mkdirSync(svcDir, { recursive: true });
+    writeFileSync(
+      join(svcDir, "service.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        appName: "api",
+        appType: "backend",
+        stack: "main",
+        port: 4444,
+      }),
+    );
+    writeFileSync(join(svcDir, "Dockerfile"), "FROM oven/bun:1\nEXPOSE 4000\n");
+
+    await expect(runProject({ check: true, force: false, yes: false })).rejects.toMatchObject({
+      code: 1,
+    });
+    let output = "";
+    const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(((str: string) => {
+      output += str;
+      return true;
+    }) as typeof process.stdout.write);
+    try {
+      await expect(
+        runProject({ json: true, check: true, force: false, yes: false }),
+      ).rejects.toBeInstanceOf(ProcessExit);
+    } finally {
+      writeSpy.mockRestore();
+    }
+    const envelope = JSON.parse(output);
+    expect(envelope.data.valid).toBe(false);
+    expect(envelope.errors[0].code).toBe("CONFIG_OUT_OF_SYNC");
   });
 
   it("clears stale volumes after cloning a template (#3983)", async () => {
@@ -436,7 +486,8 @@ describe("project command action", () => {
     await runProject({ check: false, force: false, yes: true });
 
     const config = readProjectConfig();
-    expect(Object.keys(config.phases)).toEqual(["pre_alpha", "alpha", "beta", "out_of_scope"]);
+    // An empty folder is a local-runtime project, so it gets the trimmed file (#119).
+    expect(Object.keys(config)).toEqual(["version", "project", "discovery"]);
     expect(config.project.name).toContain("flisk-project-command-");
     expect(mocks.promptText).not.toHaveBeenCalled();
     expect(mocks.generateMasterConfigs).toHaveBeenCalledWith(root, { quiet: false });
@@ -498,6 +549,18 @@ describe("project command action", () => {
     ).rejects.toThrow("`--name` does not apply to `--check`, which only reports");
   });
 
+  it("refuses --config-file with --check instead of checking the project on disk (#643)", async () => {
+    const missingPath = join(root, "definitely-nope.json");
+    const wrongShapePath = join(root, "wrong-shape.json");
+    writeFileSync(wrongShapePath, JSON.stringify({ bogus: true }));
+
+    for (const configFile of [missingPath, wrongShapePath]) {
+      await expect(
+        runProject({ check: true, force: false, yes: true, configFile }),
+      ).rejects.toThrow("`--config-file` does not apply to `--check`, which only reports");
+    }
+  });
+
   it("refuses --name with --config-file", async () => {
     const customPath = join(root, "custom-config.json");
     writeFileSync(customPath, JSON.stringify(projectConfig([]), null, 2));
@@ -512,6 +575,56 @@ describe("project command action", () => {
       }),
     ).rejects.toThrow("`--name` cannot be combined with `--config-file`");
     expect(existsSync(projectJsonPath())).toBe(false);
+  });
+
+  it.each([
+    { label: "a missing file", content: undefined, problem: "Config file not found" },
+    { label: "invalid JSON", content: '{"unfinished":', problem: "(line 1)" },
+    { label: "a missing schema", content: "{}", problem: ".project" },
+    {
+      label: "an invalid discovery field",
+      content: JSON.stringify({ ...projectConfig([]), discovery: "invalid" }),
+      problem: ".discovery",
+    },
+  ])("rejects --config-file with $label before creating .flisk", async ({ content, problem }) => {
+    const configFile = join(root, "config input.json");
+    if (content !== undefined) writeFileSync(configFile, content);
+
+    const result = runProject({ yes: true, configFile });
+    await expect(result).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: expect.stringContaining(configFile),
+    });
+    await expect(result).rejects.toThrow(problem);
+    expect(existsSync(join(root, ".flisk"))).toBe(false);
+    expect(mocks.generateMasterConfigs).not.toHaveBeenCalled();
+    expect(mocks.ensureEnvFile).not.toHaveBeenCalled();
+  });
+
+  it("normalizes legacy phases and preserves user data from a valid --config-file", async () => {
+    const { phases, ...original } = projectConfig(["catalog"]);
+    const configFile = join(root, "legacy config.json");
+    const stacks = Object.fromEntries(
+      Object.entries(phases).map(([name, { enabledStacks, ...phase }]) => [
+        name,
+        { ...phase, services: enabledStacks },
+      ]),
+    );
+    const input = JSON.stringify({
+      ...original,
+      project: { ...original.project, name: "  imported-project  " },
+      stacks,
+      "x-example-label": "keep this label",
+    });
+    writeFileSync(configFile, input);
+
+    await runProject({ yes: true, configFile });
+
+    const saved = readProjectConfig();
+    expect(saved.project.name).toBe("imported-project");
+    expect(saved.phases.pre_alpha.enabledStacks).toEqual(["catalog"]);
+    expect(saved).toMatchObject({ "x-example-label": "keep this label" });
+    expect(readFileSync(configFile, "utf8")).toBe(input);
   });
 
   it("refuses --name that would rename an existing project", async () => {
@@ -940,7 +1053,7 @@ describe("non-interactive project creation cleanup", () => {
     expect(readFileSync(join(root, ".flisk", "notes.txt"), "utf-8")).toBe("user file");
   });
 
-  it("removes the .flisk directory it created when a --config-file without phases fails the stack sync", async () => {
+  it("removes the .flisk directory it created when a --config-file is invalid", async () => {
     const emptyConfigPath = join(root, "empty-config.json");
     writeFileSync(emptyConfigPath, "{}");
 
@@ -949,6 +1062,24 @@ describe("non-interactive project creation cleanup", () => {
     ).rejects.toThrow();
 
     expect(existsSync(join(root, ".flisk"))).toBe(false);
+  });
+
+  it("accepts a --config-file without phases and keeps it trimmed (#119)", async () => {
+    const trimmedConfigPath = join(root, "trimmed-config.json");
+    writeFileSync(
+      trimmedConfigPath,
+      JSON.stringify({
+        version: "1.0",
+        project: { name: "from-config-file", version: "1.0.0" },
+        discovery: { paths: ["services/*/*"] },
+      }),
+    );
+
+    await runProject({ check: false, force: false, yes: false, configFile: trimmedConfigPath });
+
+    expect(readProjectConfig().project.name).toBe("from-config-file");
+    expect(readProjectConfig().phases).toBeUndefined();
+    expect(existsSync(join(root, ".flisk"))).toBe(true);
   });
 
   it("keeps the .flisk directory when the wizard completes", async () => {

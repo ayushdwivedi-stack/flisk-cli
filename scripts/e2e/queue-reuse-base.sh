@@ -11,14 +11,14 @@
 set -euo pipefail
 
 pr="$(sed -nE 's#^refs/heads/gh-readonly-queue/[^/]+/pr-([0-9]+)-[0-9a-f]+$#\1#p' <<<"${GITHUB_REF:-}")"
-[ -n "$pr" ] || exit 0
+[[ -n "$pr" ]] || exit 0
 
 head="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .head.sha 2>/dev/null)" || exit 0
-[ -n "$head" ] || exit 0
+[[ -n "$head" ]] || exit 0
 
 passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${WORKFLOW:?WORKFLOW is required}/runs?event=pull_request&head_sha=$head&status=success&per_page=1" \
   --jq '.total_count' 2>/dev/null)" || exit 0
-[ "${passed:-0}" -gt 0 ] || exit 0
+[[ "${passed:-0}" -gt 0 ]] || exit 0
 
 # The pull request head is not an ancestor of a squash queue commit, so fetch it before diffing.
 git cat-file -e "$head^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$head" 2>/dev/null || exit 0

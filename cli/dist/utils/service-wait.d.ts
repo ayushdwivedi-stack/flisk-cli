@@ -34,6 +34,8 @@ export interface ServiceWaitDeps {
     snapshot: () => Promise<ServiceWaitSnapshot> | ServiceWaitSnapshot;
     /** The log tails `up --wait` prints, fetched only when the wait ends without being ready. */
     fetchLogTails?: (names: readonly string[]) => Promise<UnhealthyLogTail[]>;
+    /** Services a wait for the whole project does not hold for when nothing runs them (deferred ones). */
+    mayBeStopped?: ReadonlySet<string>;
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
     intervalMs?: number;

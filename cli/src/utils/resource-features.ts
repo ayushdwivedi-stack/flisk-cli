@@ -193,6 +193,9 @@ export const RESOURCE_FEATURES: Record<string, ResourceFeature> = {
   },
 };
 
+/** The names `flisk resource --feature` accepts; each one it is given is written to service.json featuresEnabled. */
+export const RESOURCE_COMMAND_FEATURES = ["prisma", "drizzle", "ddd"] as const;
+
 /**
  * Get default features for a resource type
  */

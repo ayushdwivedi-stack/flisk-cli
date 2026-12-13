@@ -33,6 +33,8 @@ export interface RunningService {
   exited?: Promise<number | null>;
   /** HTTP status code returned by the service's health check when it became ready. */
   readyStatus?: number;
+  /** Last failing HTTP response from the current process during startup. */
+  lastFailedStatus?: number;
   /** When the service last wrote a line; a service still printing is still starting, even after an error. */
   lastOutputAt?: number;
   /** Its output since the last spawn held a line a crashed process leaves behind under a watch-mode wrapper. */

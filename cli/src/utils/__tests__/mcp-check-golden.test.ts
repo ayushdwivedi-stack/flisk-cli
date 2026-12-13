@@ -45,4 +45,13 @@ describe("runMcpCheck golden reports", () => {
   it("a server whose tools are not read-only, with --call", async () => {
     await expectGolden({ isReadOnly: false }, { call: true }, "fail-not-read-only.golden.txt");
   });
+
+  it("explains the Flisk policy when the MCP annotation is omitted", async () => {
+    server = await startFakeMcpServer({ isReadOnly: null });
+    const report = await runMcpCheck(server.url, { retryDelayMs: 0, timeoutMs: 5_000 });
+    const check = report.checks.find((entry) => entry.check === "readOnlyHint lookup");
+    expect(check?.didPass).toBe(false);
+    expect(check?.detail).toContain("Flisk read-only policy");
+    expect(check?.detail).toContain("annotations.readOnlyHint is missing. MCP makes it optional");
+  });
 });

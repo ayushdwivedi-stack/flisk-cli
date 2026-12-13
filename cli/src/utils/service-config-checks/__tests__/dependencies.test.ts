@@ -1,7 +1,11 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
-import { checkCircularDependencies, checkDependsOnShape } from "../dependencies.js";
+import {
+  checkCircularDependencies,
+  checkDependsOnShape,
+  checkUnknownDependsOn,
+} from "../dependencies.js";
 import { tempProject } from "./helpers.js";
 
 const project = tempProject("flisk-dependency-checks-");
@@ -87,5 +91,42 @@ describe("checkCircularDependencies", () => {
     const cycles = checkCircularDependencies(project.root);
     expect(cycles.didPass).toBe(false);
     expect(cycles.message).toContain("api -> worker -> api");
+  });
+});
+
+describe("checkUnknownDependsOn", () => {
+  it("fails for a dependsOn naming no service, listing the valid names", () => {
+    service("db");
+    service("api", { port: 4001, dependsOn: ["ghost"] });
+    const result = checkUnknownDependsOn(project.root);
+    expect(result.didPass).toBe(false);
+    expect(result.message).toContain('dependsOn "ghost": no service named ghost');
+    expect(result.fix).toContain("db");
+    expect(result.fix).toContain("api");
+  });
+
+  it("fails for a typo'd name and for a Compose-style { name } object", () => {
+    service("db");
+    service("api", { port: 4001, dependsOn: ["bd"] });
+    service("worker", { port: 4002, dependsOn: [{ name: "ghost" }] });
+    const result = checkUnknownDependsOn(project.root);
+    expect(result.didPass).toBe(false);
+    expect(result.message).toContain('dependsOn "bd": no service named bd');
+    expect(result.message).toContain('dependsOn "ghost": no service named ghost');
+  });
+
+  it("passes for a real service, a stack name and the shared Postgres names", () => {
+    service("db");
+    service("api", {
+      port: 4001,
+      dependsOn: ["db", "app", "postgres", "database-management"],
+    });
+    expect(checkUnknownDependsOn(project.root).didPass).toBe(true);
+  });
+
+  it("passes for a self-dependency, which stays a cycle for the cycle check", () => {
+    service("api", { dependsOn: ["api"] });
+    expect(checkUnknownDependsOn(project.root).didPass).toBe(true);
+    expect(checkCircularDependencies(project.root).didPass).toBe(false);
   });
 });

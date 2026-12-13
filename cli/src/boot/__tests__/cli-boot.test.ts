@@ -72,6 +72,20 @@ describe("cli.ts boot", () => {
     expect(errors.join("\n")).toContain("error: unknown option '--dry-run'");
   });
 
+  it("rejects an extra demo argument before setup", async () => {
+    const errors = captureConsole("error");
+    throwOnExit();
+    expect(await importCli("demo", "extra-arg")).toBe(1);
+    expect(errors.join("\n")).toContain("too many arguments for demo");
+  });
+
+  it("answers `demo --help` without starting setup", async () => {
+    const lines = captureConsole();
+    throwOnExit();
+    expect(await importCli("demo", "--help")).toBe(0);
+    expect(lines.join("\n")).toContain("flisk demo");
+  });
+
   it("reaches parseAsync for a real command and forwards the rewritten argv", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     throwOnExit();

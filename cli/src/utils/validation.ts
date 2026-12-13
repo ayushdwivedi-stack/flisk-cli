@@ -19,6 +19,8 @@ export const WINDOWS_RESERVED = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
 // A resource or stack name becomes a container hostname, and a DNS label is at most 63 characters.
 export const MAX_NAME_LENGTH = 63;
+// Tilt labels every service `app.<appName>`, and a label is at most 63 characters (63 - "app.".length = 59).
+export const MAX_RESOURCE_NAME_LENGTH = 59;
 
 const KEBAB_RULE = "Use lowercase letters, numbers, and hyphens only";
 
@@ -128,30 +130,35 @@ function invalidNameMessage(label: NameLabel, value: string): string {
   return `${label} "${value}" is not valid. ${KEBAB_RULE}, e.g. "${example}".`;
 }
 
-function tooLongMessage(label: NameLabel, value: string): string {
-  return `${label} "${value.slice(0, 20)}..." is ${value.length} characters; the limit is ${MAX_NAME_LENGTH} (it becomes a container hostname).`;
+function tooLongMessage(label: NameLabel, value: string, maxLength = MAX_NAME_LENGTH): string {
+  return `${label} "${value.slice(0, 20)}..." is ${value.length} characters; the limit is ${maxLength} (it becomes a container hostname).`;
 }
 
 function windowsReservedMessage(label: NameLabel, value: string): string {
   return `${label} "${value}" is not valid: Windows reserves it for a device (con, prn, aux, nul, com1-com9, lpt1-lpt9), so the folder cannot exist there. Pick another name, e.g. "console".`;
 }
 
-function validateName(label: NameLabel, name: string, folderOnDisk: boolean): ValidationResult {
+function validateName(
+  label: NameLabel,
+  name: string,
+  folderOnDisk: boolean,
+  maxLength = MAX_NAME_LENGTH,
+): ValidationResult {
   const error = !name.trim()
     ? `${label} is required`
     : !isKebabCase(name)
       ? invalidNameMessage(label, name)
       : folderOnDisk && WINDOWS_RESERVED.test(name)
         ? windowsReservedMessage(label, name)
-        : name.length > MAX_NAME_LENGTH
-          ? tooLongMessage(label, name)
+        : name.length > maxLength
+          ? tooLongMessage(label, name, maxLength)
           : undefined;
   return error === undefined ? { valid: true } : { valid: false, error };
 }
 
 // A resource and a stack name become folders, so Windows device names are refused; a project name has its own check.
 export function validateResourceName(name: string): ValidationResult {
-  const result = validateName("Resource name", name, true);
+  const result = validateName("Resource name", name, true, MAX_RESOURCE_NAME_LENGTH);
   if (result.valid && isReservedInfrastructureName(name)) {
     return {
       valid: false,

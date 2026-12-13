@@ -5,16 +5,43 @@ import fs from "node:fs";
 import path, { basename, dirname } from "node:path";
 import { installAgentSkills } from "../../utils/agent-skills.js";
 import { clearDiscoveryCache } from "../../utils/discovery-context.js";
+import { FliskError } from "../../utils/errors.js";
+import { ensureGitignore } from "../../utils/file-helpers.js";
+import { discardEmptyEnvFile, secureEnvFileForImport, tightenEnvFileMode, } from "../../utils/generated-secrets.js";
 import { JsonCommandError, runJsonCommand } from "../../utils/json-command.js";
 import { nativeWindowsImportNotice } from "../../utils/native-windows.js";
 import { packageRunnerError } from "../../utils/npx-invocation.js";
 import { getPackageVersion } from "../../utils/paths.js";
+import { syncImportedBuildContexts } from "./build-contexts.js";
 import { buildForwardedImportArgs, importInvocation, TILTFILE_IMPORTER } from "./invocation.js";
 import { parseImportPlan } from "./plan.js";
 import { syncImportedPortRanges } from "./port-ranges.js";
 import { skippedImportSources, skippedSourcesNotice, } from "./skipped-sources.js";
-import { formatCoverageBlock, importCoverageSummary, importedFiles } from "./summary.js";
+import { formatCoverageBlock, importCoverageSummary, importedFiles, missingBuildTargetErrors, missingComposeIncludeTargets, } from "./summary.js";
 import { checkCoreVersion } from "./version-gate.js";
+/**
+ * Secures the `.env` the importer is about to write (#120) before the child starts: an existing
+ * file is tightened to 0600, a missing one is created empty at 0600. A dry run writes nothing, so
+ * nothing is secured, and a Tiltfile import writes no `.env`, so it is skipped too. Returns what
+ * to discard when the run is over, so a pre-created file does not linger when the importer wrote
+ * nothing to it.
+ */
+function secureImportEnvFile(args) {
+    if (args.includes("--dry-run"))
+        return null;
+    const dir = importDirArg(args);
+    if (!dir)
+        return null;
+    const secured = secureEnvFileForImport(dir);
+    if (!secured)
+        return null;
+    return { dir, created: secured.created };
+}
+/** Removes a pre-secured `.env` that is still empty now that the run is over. */
+function discardImportEnvFile(secured) {
+    if (secured?.created)
+        discardEmptyEnvFile(secured.dir);
+}
 /**
  * The directory `flisk import` ran on: the first argument that is not a flag, or "." when none
  * is. A `tiltfile` import has no Compose file to read, so it gets no directory.
@@ -46,6 +73,7 @@ export function runImport(args, spawnFn = spawn, getVersionFn = getPackageVersio
         return Promise.resolve(1);
     }
     const invocation = importInvocation(args);
+    const envFile = secureImportEnvFile(args);
     return new Promise((resolve) => {
         const child = spawnFn(invocation.command, invocation.args, {
             stdio: ["inherit", "pipe", "inherit"],
@@ -59,9 +87,11 @@ export function runImport(args, spawnFn = spawn, getVersionFn = getPackageVersio
         });
         child.on("error", (err) => {
             console.error(packageRunnerError("flisk import", err.message));
+            discardImportEnvFile(envFile);
             resolve(127);
         });
         child.on("close", (code) => {
+            discardImportEnvFile(envFile);
             if (code === 0) {
                 printCoverageBlock(args, stdout);
                 // A Compose port range the importer rewrote to a single 127.0.0.1 port (#156): remove
@@ -69,7 +99,14 @@ export function runImport(args, spawnFn = spawn, getVersionFn = getPackageVersio
                 // does not publish it. A dry run wrote nothing, so there is nothing to repair.
                 const dir = importDirArg(args);
                 if (dir && !args.includes("--dry-run")) {
-                    syncImportedPortRanges(parseImportPlan(stdout).services, dir, importedFiles(stdout));
+                    const services = parseImportPlan(stdout).services;
+                    syncImportedPortRanges(services, dir, importedFiles(stdout));
+                    // A build context the importer claimed with a Dockerfile that is not on disk (#184):
+                    // strip the dangling build fields from the service.json files it wrote.
+                    syncImportedBuildContexts(services, dir);
+                    // The importer writes the .env it builds from Compose environment values as 0644
+                    // (#120): tighten it to 0600 like the rest of Flisk writes it.
+                    tightenEnvFileMode(dir);
                 }
             }
             resolve(code ?? 1);
@@ -86,6 +123,7 @@ export function runImportCaptured(args, spawnFn = spawn, getVersionFn = getPacka
         return Promise.resolve({ exitCode: 1, stdout: "", stderr: check.message ?? "" });
     }
     const invocation = importInvocation(args);
+    const envFile = secureImportEnvFile(args);
     return new Promise((resolve) => {
         const child = spawnFn(invocation.command, invocation.args, {
             stdio: ["ignore", "pipe", "pipe"],
@@ -101,13 +139,17 @@ export function runImportCaptured(args, spawnFn = spawn, getVersionFn = getPacka
             stderr += chunk.toString();
         });
         child.on("error", (err) => {
+            discardImportEnvFile(envFile);
             resolve({
                 exitCode: 127,
                 stdout,
                 stderr: packageRunnerError("flisk import", err.message),
             });
         });
-        child.on("close", (code) => resolve({ exitCode: code ?? 1, stdout, stderr }));
+        child.on("close", (code) => {
+            discardImportEnvFile(envFile);
+            resolve({ exitCode: code ?? 1, stdout, stderr });
+        });
     });
 }
 /** A sibling Procfile the importer does not read, as an entry of `skipped`. */
@@ -175,6 +217,20 @@ export function resolveImportOptions(options = {}, cmd) {
             cmdOpts.agentSkills !== false &&
             parentOpts.agentSkills !== false,
     };
+}
+/**
+ * Adds the Flisk block `flisk project` writes (generated output, node_modules, secrets) to an imported project's
+ * .gitignore, so a first `git add -A` does not stage `.flisk/.flisk-out/` or `.autogenerated/` (#124). Idempotent:
+ * entries already present are not written again. Nothing is written for a dry run or a directory that is not an
+ * imported project.
+ */
+export function ensureImportGitignore(dir, options = {}) {
+    if (options.dryRun)
+        return [];
+    const projectRoot = path.resolve(dir);
+    if (!fs.existsSync(path.join(projectRoot, ".flisk", "project.json")))
+        return [];
+    return ensureGitignore(projectRoot);
 }
 /**
  * After a successful Compose import, write the same AGENTS.md and Flisk agent skills `flisk project`
@@ -357,6 +413,17 @@ export async function executeImport(args, options = {}, commandName = "flisk imp
             if (dirCheck.status === "error") {
                 throw new JsonCommandError("IMPORT_FAILED", dirCheck.message, [dirCheck.suggestion], 1);
             }
+            const targetDir = importDirArg(effectiveArgs);
+            if (targetDir) {
+                const missingIncludes = missingComposeIncludeTargets(targetDir);
+                if (missingIncludes.length > 0) {
+                    throw new JsonCommandError("IMPORT_FAILED", `Compose include target not found: ${missingIncludes.join(", ")}`, ["Create the included Compose file(s) or remove the missing include entries."], 1);
+                }
+                const targetErrors = missingBuildTargetErrors(targetDir);
+                if (targetErrors.length > 0) {
+                    throw new JsonCommandError("IMPORT_FAILED", targetErrors.join("; "), ["Use a stage name defined with `FROM ... AS <target>` in the Dockerfile."], 1);
+                }
+            }
             // Without a terminal the importer cannot ask, so --json writes without a prompt, like --yes.
             const forwardedArgs = buildForwardedImportArgs(effectiveArgs, { ...options, yes: true });
             const run = await runImportCaptured(forwardedArgs);
@@ -377,6 +444,10 @@ export async function executeImport(args, options = {}, commandName = "flisk imp
             // A dry run wrote nothing, so there is nothing to repair.
             if ("dir" in report && !report.dryRun) {
                 syncImportedPortRanges(report.services, report.dir, importedFiles(run.stdout));
+                syncImportedBuildContexts(report.services, report.dir);
+                // The importer writes the .env it builds from Compose environment values as 0644
+                // (#120): tighten it to 0600 like the rest of Flisk writes it.
+                tightenEnvFileMode(report.dir);
             }
             if ("dir" in report) {
                 installImportAgentSkills(report.dir, {
@@ -384,15 +455,31 @@ export async function executeImport(args, options = {}, commandName = "flisk imp
                     dryRun: report.dryRun,
                     quiet: true,
                 });
+                ensureImportGitignore(report.dir, { dryRun: report.dryRun });
             }
             return { data: report };
         });
         return;
     }
     if (dirCheck.status === "error") {
-        console.error(`Error: ${dirCheck.message}\n  -> ${dirCheck.suggestion}`);
+        new FliskError(dirCheck.message, [dirCheck.suggestion]).display();
         process.exitCode = 1;
         return;
+    }
+    const targetDir = importDirArg(effectiveArgs);
+    if (targetDir) {
+        const missingIncludes = missingComposeIncludeTargets(targetDir);
+        if (missingIncludes.length > 0) {
+            console.error(`Error: Compose include target not found: ${missingIncludes.join(", ")}`);
+            process.exitCode = 1;
+            return;
+        }
+        const targetErrors = missingBuildTargetErrors(targetDir);
+        if (targetErrors.length > 0) {
+            console.error(`Error: ${targetErrors.join("; ")}`);
+            process.exitCode = 1;
+            return;
+        }
     }
     const forwardedArgs = buildForwardedImportArgs(effectiveArgs, options);
     const refusal = nonInteractiveRefusal(forwardedArgs, commandName);
@@ -414,6 +501,7 @@ export async function executeImport(args, options = {}, commandName = "flisk imp
             agentSkills: options.agentSkills,
             dryRun: forwardedArgs.includes("--dry-run"),
         });
+        ensureImportGitignore(dir, { dryRun: forwardedArgs.includes("--dry-run") });
     }
 }
 /**

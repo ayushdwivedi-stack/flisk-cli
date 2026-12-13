@@ -168,7 +168,7 @@ export async function checkDockerFileSharing(options = {}) {
     if (options.isWsl ?? isWsl()) {
         return {
             name: DOCKER_FILE_SHARING_CHECK,
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "Running in WSL2 - Docker Desktop file sharing does not apply (see Docker WSL integration)",
         };
@@ -177,7 +177,7 @@ export async function checkDockerFileSharing(options = {}) {
     if (!hasDocker) {
         return {
             name: DOCKER_FILE_SHARING_CHECK,
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "Docker CLI not found - skipped file sharing check",
         };
@@ -249,7 +249,7 @@ async function runDockerFileSharingProbe(projectFolder, options) {
                         : "Could not run the file sharing probe";
                     return {
                         name: DOCKER_FILE_SHARING_CHECK,
-                        didPass: true,
+                        didPass: null,
                         isSkipped: true,
                         message: `${cause} (${summarizeLines(detail) || "docker run failed"}); file sharing was not tested`,
                     };

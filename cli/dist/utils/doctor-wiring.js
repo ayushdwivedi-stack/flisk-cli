@@ -11,7 +11,7 @@ export { checkDockerNetworkCapacity } from "./doctor/checks/docker-networks.js";
 export { checkInfraFrameworks } from "./doctor/checks/frameworks.js";
 export { checkLiteralPorts, findLiteralPorts, } from "./doctor/checks/literal-ports.js";
 export { checkMigrationsInApi } from "./doctor/checks/migrations.js";
-export { checkDuplicateResourceNames, checkDuplicateResourcePorts, } from "./doctor/checks/names.js";
+export { catchAllBasePathWarning, checkDuplicateBasePaths, checkDuplicateResourceNames, checkDuplicateResourcePorts, } from "./doctor/checks/names.js";
 export { checkNatsBroker } from "./doctor/checks/nats.js";
 export { checkResourcePackageJson } from "./doctor/checks/package-json.js";
 export { checkPostgresCredentials, checkSharedPlatformPostgres, } from "./doctor/checks/postgres.js";

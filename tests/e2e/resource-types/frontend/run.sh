@@ -26,7 +26,7 @@ RESOURCES=("$RES")
 asset_ok() { # <html file> -> prints "<asset> <status> <content type>"; returns 0 when the asset is served as JavaScript
   local asset info
   asset="$(grep -oE 'src="[^"]*\.js"' "$1" | head -1 | sed 's/^src="//; s/"$//' || true)"
-  [ -n "$asset" ] || { echo "none"; return 1; }
+  [[ -n "$asset" ]] || { echo "none"; return 1; }
   case "$asset" in /*) ;; *) asset="/$RES/$asset" ;; esac
   # The page's src is an absolute path that already includes the base (/<resource>/...), as a browser would request it, so it
   # is fetched from the host root, not appended to the resource's url (which already ends in /<resource>).
@@ -44,7 +44,7 @@ route_root_request() { # <path> [curl args...]: GET the path from the host root 
   port="$(echo "$root" | sed -nE 's#^https?://[^:/]+:([0-9]+).*#\1#p')"; port="${port:-80}"
   curl -sS --max-time 20 --resolve "$host:$port:127.0.0.1" "$@" "$root$path"
 }
-route_ok() { [ "$(traefik_request "$RES" "/" -o /dev/null -w '%{http_code}' || true)" = "200" ]; }
+route_ok() { [[ "$(traefik_request "$RES" "/" -o /dev/null -w '%{http_code}' || true)" = "200" ]]; }
 
 F1() { # scaffold the frontend in the framework
   log "F1 scaffold a $FRAMEWORK frontend"
@@ -73,9 +73,9 @@ F2b() { # flisk down, then flisk up again with the images cached: the route answ
 F3() { # flisk config verify passes for the scaffolded frontend (generated-project consistency, see docs/frontend-framework-providers.md)
   log "F3 flisk config verify passes for the $FRAMEWORK frontend"
   # Runs on its own too: scaffold first when F1 has not run in this scratch project.
-  [ -f "$DIR/.flisk/project.json" ] || common_scaffold frontend "$RES" --framework "$FRAMEWORK" --stack "$STACK" --yes
+  [[ -f "$DIR/.flisk/project.json" ]] || common_scaffold frontend "$RES" --framework "$FRAMEWORK" --stack "$STACK" --yes
   run config-verify config verify
-  [ "$RC" -eq 0 ] || die "flisk config verify exited $RC for $FRAMEWORK: $(tail -5 "$OUT/config-verify.out" "$OUT/config-verify.err" 2>/dev/null)"
+  [[ "$RC" -eq 0 ]] || die "flisk config verify exited $RC for $FRAMEWORK: $(tail -5 "$OUT/config-verify.out" "$OUT/config-verify.err" 2>/dev/null)"
   grep -q "All files are in sync" "$OUT/config-verify.out" || die "flisk config verify did not report the project in sync"
   echo "PASS $FRAMEWORK: flisk config verify is in sync"
 }

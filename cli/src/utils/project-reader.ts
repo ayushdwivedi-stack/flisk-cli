@@ -3,26 +3,42 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROJECT_JSON, PROJECT_LOCAL_JSON, PROJECT_NAME_ENV } from "./constants.js";
+import { ConfigInvalidError } from "./errors.js";
 import { findProjectRoot } from "./paths.js";
 
 export const DEFAULT_PROJECT_NAME = "flisk-project";
 
 /**
  * Authoritative reader for `.flisk/project.json`.
- * Returns the parsed JSON object, or undefined if missing, unreadable, or malformed.
+ * By default, missing, unreadable or malformed files return undefined. Read-only reports can
+ * reject an invalid existing manifest without requiring one for an uninitialized project.
  */
 export function readProjectJson(
   projectRoot: string | null = findProjectRoot(),
+  { rejectInvalid = false }: { rejectInvalid?: boolean } = {},
 ): Record<string, unknown> | undefined {
   if (!projectRoot) return undefined;
+  const filePath = join(projectRoot, ".flisk", PROJECT_JSON);
+  let parsed: unknown;
   try {
-    const filePath = join(projectRoot, ".flisk", PROJECT_JSON);
-    const content = readFileSync(filePath, "utf-8");
-    const parsed = JSON.parse(content);
-    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : undefined;
-  } catch {
-    return undefined;
+    parsed = JSON.parse(readFileSync(filePath, "utf-8"));
+  } catch (error) {
+    if (!rejectInvalid || (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return undefined;
+    }
+    const verb = error instanceof SyntaxError ? "parse" : "read";
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ConfigInvalidError(`Could not ${verb} project.json at ${filePath}: ${reason}`, [
+      "Fix the file or restore it from git, then run flisk config verify",
+    ]);
   }
+
+  if (rejectInvalid && (!parsed || typeof parsed !== "object" || Array.isArray(parsed))) {
+    throw new ConfigInvalidError(`project.json at ${filePath} must contain a JSON object`, [
+      "Fix the file or restore it from git, then run flisk config verify",
+    ]);
+  }
+  return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : undefined;
 }
 
 /** Lower-cases a name the way Docker Compose names projects, and ignores blank or non-string values. */

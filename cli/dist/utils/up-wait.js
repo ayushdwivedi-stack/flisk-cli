@@ -54,8 +54,14 @@ export function unhealthyLogTails(lines, options = {}) {
         ordered.push({ ...entry, lines: byService.get(entry.name) ?? [] });
     }
     for (const [name, kept] of byService) {
-        if (!named.has(name))
-            ordered.push({ name, lines: kept });
+        if (named.has(name))
+            continue;
+        // `<service>-healthy` is Tilt's own wait job for a service. Its log is the wait script, not the service's output,
+        // so it is left out when the service itself is listed and its lines say why.
+        const base = name.endsWith("-healthy") ? name.slice(0, -"-healthy".length) : "";
+        if (base && (byService.has(base) || named.has(base)))
+            continue;
+        ordered.push({ name, lines: kept });
     }
     let left = total;
     return ordered.map((tail) => {

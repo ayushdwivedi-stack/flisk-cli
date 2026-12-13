@@ -4,6 +4,8 @@ import type { ContainerConfig, HealthCheckConfig } from "./health.js";
 export interface ResourceConfigFields {
     appName: string;
     appType: (typeof RESOURCE_CONFIG_APP_TYPES)[number];
+    /** bring-your-own infrastructure only: the preset, such as mysql or redis (see utils/infra-presets.ts). */
+    framework?: string;
     stack?: string;
     schemaVersion?: number;
     port?: number;

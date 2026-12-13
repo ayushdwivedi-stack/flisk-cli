@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import chalk from "chalk";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { isTiltfileOrchestration } from "../generator/project-config.js";
 import { STANDARD_PORTS } from "../utils/constants.js";
 import { collectSidecarDependents, isGeneratedComposeContainer, parseEnabledTiltResourceNames, restartContainer, } from "../utils/container-restart.js";
@@ -10,6 +10,7 @@ import { createDiscoveryContext } from "../utils/discovery-context.js";
 import { errorFactories, FliskError, ProcessExitError, runCommand, showErrorAndExit, } from "../utils/errors.js";
 import { resolveRuntimeTiltPort } from "../utils/host-port-config.js";
 import { createMachineEnvelope, toMachineError, writeMachineError, } from "../utils/machine-output.js";
+import { shellQuote } from "../utils/native-container.js";
 import { dependencyWaves, isProcessAlive, readNativeRunState, requestNativeRestart, } from "../utils/native-runtime.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { withFailureLogs } from "../utils/native-up.js";
@@ -144,7 +145,7 @@ export const restartCommand = addProjectOption(new Command("restart"), "restart"
     .argument("[resource]", "Name of the resource (service) to restart (local-process projects: omit it to restart every service)")
     .option("--port <n>", "Tilt UI port (default: TILT_PORT or 10350)")
     .option("--rebuild", "Rebuild the image through Tilt instead of restarting the container", false)
-    .option("--wait <seconds>", "Local processes: how long to wait for the service to be ready again (0: return once the restart has begun)", "60")
+    .addOption(new Option("--wait <seconds>", "Local processes: how long to wait for the service to be ready again (0: return once the restart has begun)").default(60))
     .option("--json", "Output one JSON object and exit", false)
     .addHelpText("after", "\nExamples:\n  flisk restart orders-api\n  flisk restart orders-api --json\n  flisk restart orders-api --rebuild" +
     "\n  flisk restart             (local-process project: restart every service)" +
@@ -209,6 +210,19 @@ export const restartCommand = addProjectOption(new Command("restart"), "restart"
             if (outcome.state === "not-running") {
                 failNativeNotRunning(Boolean(options.json));
             }
+            // Recognize this response from both current and already running supervisors.
+            if (outcome.state === "failed" &&
+                outcome.reason === `"${resourceName}" is not part of this run`) {
+                const message = `${resourceName} was not started in this run.`;
+                const suggestions = [
+                    `Stop this run and start the service with: flisk down && flisk up --only ${shellQuote(resourceName)}`,
+                ];
+                if (options.json) {
+                    console.log(JSON.stringify(createMachineEnvelope(null, [{ code: "SERVICE_NOT_IN_RUN", message, suggestions }])));
+                    process.exit(1);
+                }
+                throw new FliskError(message, suggestions);
+            }
             const fail = (code, message, logs = []) => {
                 if (options.json) {
                     console.log(JSON.stringify(createMachineEnvelope({
@@ -221,8 +235,7 @@ export const restartCommand = addProjectOption(new Command("restart"), "restart"
                     }, [{ code, message }])));
                     process.exit(1);
                 }
-                throw new FliskError(message, [
-                    ...logs,
+                throw new FliskError([message, ...logs].join("\n"), [
                     `Read the output with: flisk logs --service ${resourceName}`,
                 ]);
             };

@@ -118,7 +118,13 @@ describe("resource command drizzle feature", () => {
 
       expect(result.status).toBe(0);
       expect(serviceJson.featuresEnabled).toContain("drizzle");
-      expect(serviceJson.dependsOn ?? []).toEqual([]);
+      expect(serviceJson.dependsOn).toEqual(["postgres"]);
+      expect(packageJson.scripts).toMatchObject({
+        "db:generate": "drizzle-kit generate",
+        "db:migrate": "drizzle-kit migrate",
+      });
+      expect(result.stdout).toContain("bun run db:generate");
+      expect(result.stdout).toContain("bun run db:migrate");
       expect(packageJson.dependencies["drizzle-orm"]).toBe("^0.44.7");
       expect(packageJson.devDependencies["drizzle-kit"]).toBe("^0.31.8");
       expect(readFileSync(join(serviceDir, "src", "db.ts"), "utf8")).toContain("DATABASE_URL");

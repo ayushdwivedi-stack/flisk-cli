@@ -13,15 +13,15 @@ import { explainConfigFile } from "../utils/config-explain.js";
 import { applyMigrationPlan, buildMigrationPlan } from "../utils/config-migrate.js";
 import { PROJECT_JSON } from "../utils/constants.js";
 import { clearDiscoveryCache } from "../utils/discovery-context.js";
-import { checkDuplicateResourceNames, checkDuplicateResourcePorts, checkPrismaConsistency, } from "../utils/doctor-wiring.js";
+import { catchAllBasePathWarning, checkDuplicateBasePaths, checkDuplicateResourceNames, checkDuplicateResourcePorts, checkPrismaConsistency, } from "../utils/doctor-wiring.js";
 import { errorFactories, FliskError, requireProjectRoot, runCommand, showError, } from "../utils/errors.js";
 import { enforceFliskVersionGate } from "../utils/flisk-version-gate.js";
 import { runJsonCommand } from "../utils/json-command.js";
-import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
+import { createMachineEnvelope, machineError, writeMachineError } from "../utils/machine-output.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { findProjectRoot } from "../utils/paths.js";
 import { addProjectOption } from "../utils/project-resolution.js";
-import { checkCircularDependencies, checkDependsOnShape, checkDockerfilePorts, checkServicePorts, postgresVolumeWarnings, unsetEnvReferences, unsetEnvWarning, } from "../utils/service-config-checks.js";
+import { checkCircularDependencies, checkCustomDockerfiles, checkDependsOnShape, checkDockerfilePorts, checkServicePorts, checkUnknownDependsOn, checkUnknownFeatures, postgresVolumeWarnings, unsetEnvReferences, unsetEnvWarning, } from "../utils/service-config-checks.js";
 import { applyServiceLocalOverrides } from "../utils/service-local-overrides.js";
 import { SERVICE_MANIFEST_SCHEMA_VERSION } from "../utils/service-manifest.js";
 import { discoverResourcesWithProblems, warnAboutSkippedFiles } from "../utils/services.js";
@@ -42,8 +42,9 @@ const DRIFT_LABELS = {
 export const configCommand = addProjectOption(new Command("config"), "config")
     .description("Manage project configuration and regenerate master files")
     .addCommand(new Command("regenerate")
-    .description("Regenerate all 4 master config files from .flisk/project.json")
+    .description("Regenerate the master config files from .flisk/project.json")
     .option("--dry-run", "Show what would change without writing files")
+    .option("--force", "Overwrite tracked runtime asset files that differ from the engine copy", false)
     .option("--ignore-version", "Continue even if the CLI does not match the project's version requirements", false)
     .option("--json", "Print one JSON envelope on stdout with each master file's change (new, modified, unchanged)", false)
     .addHelpText("after", `\nExamples:\n  flisk config regenerate\n  flisk config regenerate --dry-run\n  flisk config regenerate --json`)
@@ -138,22 +139,19 @@ export const configCommand = addProjectOption(new Command("config"), "config")
         });
         const { resources, problems } = discoverResourcesWithProblems(projectRoot);
         warnAboutSkippedFiles(problems);
-        // Reporting only: verify never applies these fields to generated files. A malformed local file is a
-        // machine-local problem, so it must not stop verification of the committed configuration. Text
-        // verification never inspects local files at all.
+        // Reporting only: verify never applies these fields to generated files, but a malformed
+        // service.local.json will be refused by `flisk up`, so verify reports and fails on it.
         let overrides = [];
         let overrideErrors = [];
-        if (options.json) {
-            try {
-                // Per file: one malformed local file must not hide another service's valid override, and every
-                // malformed file is named, not only the first.
-                const applied = applyServiceLocalOverrides(resources, { skipInvalidFiles: true });
-                overrides = applied.overrides;
-                overrideErrors = applied.invalidFiles;
-            }
-            catch (error) {
-                overrideErrors = [error instanceof Error ? error.message : String(error)];
-            }
+        try {
+            // Per file: one malformed local file must not hide another service's valid override, and every
+            // malformed file is named, not only the first.
+            const applied = applyServiceLocalOverrides(resources, { skipInvalidFiles: true });
+            overrides = applied.overrides;
+            overrideErrors = applied.invalidFiles;
+        }
+        catch (error) {
+            overrideErrors = [error instanceof Error ? error.message : String(error)];
         }
         const manifestPaths = [
             ...resources.map((r) => r.configPath),
@@ -169,6 +167,7 @@ export const configCommand = addProjectOption(new Command("config"), "config")
         // starts broken with the cause only in its log (#3104); it is listed, never its would-be value.
         const duplicatePorts = checkDuplicateResourcePorts(projectRoot, resources);
         const unsetEnvRefs = unsetEnvReferences(projectRoot, resources);
+        const catchAllWarning = catchAllBasePathWarning(resources);
         const result = {
             ...verified,
             warnings: [
@@ -178,6 +177,7 @@ export const configCommand = addProjectOption(new Command("config"), "config")
                     ? []
                     : [`${duplicatePorts.message}\n    Fix: ${duplicatePorts.fix}`]),
                 ...unsetEnvRefs.map(unsetEnvWarning),
+                ...(catchAllWarning ? [catchAllWarning] : []),
                 ...(claudeGuardHookIsOrphaned(projectRoot)
                     ? [
                         ".claude/hooks/flisk-generated-guard.mjs exists but .claude/settings.json does not run it; add the hooks.PreToolUse entry from `flisk project` or delete the orphan script",
@@ -188,42 +188,57 @@ export const configCommand = addProjectOption(new Command("config"), "config")
         // Same predicate as flisk doctor's Shared platform Postgres check.
         const sharedPostgres = evaluateSharedPlatformPostgres(projectRoot, resources);
         const prismaConsistency = checkPrismaConsistency(projectRoot, resources);
-        // A duplicate appName, a wrong-typed dependsOn, a circular dependsOn and an invalid port are what `flisk up` refuses,
-        // so verify says the same.
+        // Skipped Prisma (`didPass: null`) is not a failure — projects without Prisma stay valid (#214).
+        const prismaOk = prismaConsistency.isSkipped === true || prismaConsistency.didPass === true;
+        // A duplicate appName, a wrong-typed dependsOn, a circular dependsOn, an unknown dependsOn name
+        // and an invalid port are what `flisk up` refuses, so verify says the same. An unknown featuresEnabled
+        // entry generates nothing, so verify fails on it rather than calling the project in sync (#602).
         const graphErrors = [
             checkDuplicateResourceNames(projectRoot, resources),
+            checkDuplicateBasePaths(projectRoot, resources),
             checkDependsOnShape(projectRoot, resources),
             checkCircularDependencies(projectRoot, resources),
+            checkUnknownDependsOn(projectRoot, resources),
+            checkUnknownFeatures(projectRoot, resources),
             checkServicePorts(projectRoot, resources),
             checkDockerfilePorts(projectRoot, resources),
+            // A service.json pointing at a Dockerfile that is not there passed verify and failed only at build time (#605).
+            checkCustomDockerfiles(projectRoot, resources),
         ]
-            .filter((check) => !check.didPass)
+            .filter((check) => check.didPass === false)
             .map((check) => check.fix ? `${check.message}\n    Fix: ${check.fix}` : check.message);
-        const sharedPostgresErrors = [
-            ...graphErrors,
-            ...sharedPostgres.unknownDependsOnNames.map(({ resource, name }) => `dependsOn "${name}" on ${resource} is not a known service or stack (shared platform Postgres names are postgres and database-management)`),
-        ];
+        // The unknown-name list in the shared-Postgres evaluation is the same names the check above
+        // reports, so it is not repeated here; the structured `sharedPlatformPostgres` field below
+        // still carries it for doctor and the dry-run summary.
+        const sharedPostgresErrors = [...graphErrors];
         if (options.json) {
             console.log(JSON.stringify(createMachineEnvelope({
-                valid: result.valid && sharedPostgresErrors.length === 0 && prismaConsistency.didPass,
+                valid: Boolean(result.valid &&
+                    sharedPostgresErrors.length === 0 &&
+                    prismaOk &&
+                    overrideErrors.length === 0),
                 checkout: getCheckoutIdentity(projectRoot),
                 errors: [
                     ...result.errors,
                     ...sharedPostgresErrors,
-                    ...(prismaConsistency.didPass ? [] : [prismaConsistency.message]),
+                    ...(prismaOk ? [] : [prismaConsistency.message]),
+                    ...overrideErrors,
                 ],
                 warnings: result.warnings,
                 diffs: result.diffs,
                 diffLineLimit: result.diffLineLimit,
                 state: result.state,
                 overrides,
-                // Separate from `errors`: a bad service.local.json does not invalidate generated files.
                 overrideErrors,
                 sharedPlatformPostgres: sharedPostgres,
                 unsetEnvReferences: unsetEnvRefs,
-            })));
-            if (!result.valid || sharedPostgresErrors.length > 0 || !prismaConsistency.didPass)
+            }, overrideErrors.map((message) => machineError("OVERRIDE_INVALID", message)))));
+            if (!result.valid ||
+                sharedPostgresErrors.length > 0 ||
+                !prismaOk ||
+                overrideErrors.length > 0) {
                 process.exit(1);
+            }
             return;
         }
         console.log(chalk.blue("🔍 Verifying configuration...\n"));
@@ -233,7 +248,10 @@ export const configCommand = addProjectOption(new Command("config"), "config")
         for (const error of sharedPostgresErrors) {
             showError(error);
         }
-        if (!prismaConsistency.didPass)
+        for (const error of overrideErrors) {
+            showError(error);
+        }
+        if (!prismaOk)
             showError(prismaConsistency.message);
         if (!isNativeProject(resources) && sharedPostgres.willStart) {
             // Project resource set (discoverResourcesFromRoot), not a flisk up --only filter.
@@ -256,7 +274,10 @@ export const configCommand = addProjectOption(new Command("config"), "config")
             sharedPostgres.focusWouldEnableDatabaseManagement) {
             console.log(chalk.yellow("ℹ️  Postgres will not start from project.json/generated Tiltfile, but default focus/CORE_INFRA expansion would enable database-management on a typical flisk up"));
         }
-        if (result.valid && sharedPostgresErrors.length === 0 && prismaConsistency.didPass) {
+        if (result.valid &&
+            sharedPostgresErrors.length === 0 &&
+            prismaOk &&
+            overrideErrors.length === 0) {
             console.log(chalk.green("✅ All files are in sync!"));
             return;
         }

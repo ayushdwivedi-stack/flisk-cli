@@ -81,6 +81,7 @@ export async function stopInferredProject(options) {
     emitInferred?.({
         ok: true,
         runtime: "native",
+        idle: !stopped.wasRunning,
         inferred: true,
         stopped: stopped.services,
         ...(stopped.stale ? { stale: true } : {}),

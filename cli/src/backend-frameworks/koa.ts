@@ -60,8 +60,8 @@ ${portFromEnv("port", "", options.port)}
 
 // Bind beyond loopback: Traefik reaches the container over the Docker network.
 app.listen(port, '0.0.0.0', () => {
-  console.log('\\n🚀 ${name} running on http://localhost:' + port);
-  console.log('📊 Health check: http://localhost:' + port + '/health\\n');
+  console.log(\`\\n🚀 ${name} running on http://localhost:\${port}\`);
+  console.log(\`📊 Health check: http://localhost:\${port}/health\\n\`);
 });
 `;
 }

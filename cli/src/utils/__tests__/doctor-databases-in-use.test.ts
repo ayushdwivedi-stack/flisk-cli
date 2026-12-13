@@ -90,7 +90,7 @@ describe("checkDatabaseNamesInUse (#5132)", () => {
   it("skips when no running stack uses a shared-Postgres database", async () => {
     const result = await checkDatabaseNamesInUse(lookup({ "/main": [] }));
 
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain("No running stack");
   });
@@ -103,7 +103,7 @@ describe("checkDatabaseNamesInUse (#5132)", () => {
       projectNameIn: () => undefined,
     });
 
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
   });
 });

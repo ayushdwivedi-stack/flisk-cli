@@ -9,6 +9,9 @@ import { flag, projectPath } from "../shared.js";
 /** The `doctor` tool's arguments, bound to the `flisk doctor` spec. */
 export const doctorArgs = argSpec(["doctor"], [
     "--json",
+    option("--all", {
+        description: "Run every check and show the Machine and Project sections with a summary",
+    }),
     option("--problems-only", {
         description: "Return only failing checks and summary counts; recommended for agents to reduce payload size",
     }),
@@ -44,6 +47,8 @@ export const statusArgs = argSpec(["status"], [
         description: "Only the services that are failing or still starting. The first call after a failed `up`; with every service healthy it returns an empty list, not an error.",
     }),
     option("--stack", { as: "name", description: "Only report the services in this stack" }),
+    option("--strict"),
+    option("--usage"),
 ]);
 /** `flisk status --json`, narrowed by `unhealthy` and `stack` the way the CLI does. */
 export function buildStatusArgs(args) {

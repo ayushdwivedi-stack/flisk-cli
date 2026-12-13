@@ -11,6 +11,7 @@
  * launch (starting it and reporting it) in `os/launch.ts`; this file keeps the command tree and re-exports both.
  */
 import { Command } from "commander";
+import { PROJECT_OPTION_DESCRIPTION, PROJECT_OPTION_FLAGS } from "../utils/project-resolution.js";
 import { runOs } from "./os/launch.js";
 import { FLISKOS_APP, FLISKOS_COMMAND, FLISKOS_PACKAGE, FLISKOS_REPOSITORY, } from "./os/surface.js";
 export { FLISKOS_COMMAND_REQUIRED_CODE, FLISKOS_OPTION_UNSUPPORTED_CODE, launchFliskOs, READY_TIMEOUT_MS, runOs, } from "./os/launch.js";
@@ -20,7 +21,7 @@ function collect(value, previous) {
 }
 export const osCommand = new Command("os")
     .description("Start FliskOS, the local desktop app for your Flisk projects, coding agents and Flisk apps")
-    .option("--project <dir>", "Open this Flisk project (default: the project around the current folder)")
+    .option(PROJECT_OPTION_FLAGS, PROJECT_OPTION_DESCRIPTION)
     .option("--port <port>", "Port FliskOS listens on (default: a free one)")
     .option("--no-open", "Start the server without opening a window or browser\nNeeds the `fliskos` command; FliskOS.app always opens a window")
     .option("--scan-root <dir>", "Also look for Flisk projects under this folder (repeatable)", collect)
@@ -29,6 +30,11 @@ export const osCommand = new Command("os")
 Runs the \`${FLISKOS_COMMAND}\` command when it is on PATH, otherwise opens ${FLISKOS_APP}.app (macOS). Flisk never
 installs it: ${FLISKOS_PACKAGE} (npm install --global ${FLISKOS_PACKAGE}) or ${FLISKOS_REPOSITORY}.
 ${FLISKOS_APP}.app takes none of the options. For a terminal dashboard of the running stack use \`flisk ui\`.
+
+Examples:
+  flisk os
+  flisk os --project ./my-app
+  flisk os --no-open --json
 `)
     .action(async (options, command) => {
     // The root program also defines `--project` (the one-command template flow), and Commander gives a root option to

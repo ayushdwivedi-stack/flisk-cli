@@ -224,14 +224,72 @@ test("the home page has a plain headline, a short lead and a button", async () =
   const res = await worker.fetch(new Request("https://build.flisk.si/"), env, { waitUntil() {} });
   assert.match(res.headers.get("content-type"), /^text\/html/);
   const html = await res.text();
-  assert.match(html, /<h1>Plan an app in plain words<\/h1>/);
-  assert.match(html, /<\/h1>\s*<p>For anyone with an AI assistant[^<]{0,200}<\/p>\s*<p><a class="btn" href="https:\/\/github\.com\//);
+  assert.match(html, /<h1>Build something with Flisk<\/h1>/);
+  assert.match(html, /<form action="https:\/\/chat\.flisk\.si\/" method="get">\s*<textarea name="q"/);
   assert.match(html, /https:\/\/build\.flisk\.si\/mcp/);
+});
+
+test("the prompt is sent from chat, not only typed into its box", async () => {
+  const html = await (await worker.fetch(new Request("https://build.flisk.si/"), env, { waitUntil() {} })).text();
+  // submit=1 makes chat start the build at once; chat honours it only for trusted senders (build.flisk.si is on that list).
+  assert.match(html, /<input type="hidden" name="submit" value="1">/);
 });
 
 test("the landing page leaves room above the heading for the shared Flisk bar", async () => {
   const res = await worker.fetch(new Request("https://build.flisk.si/"), env, { waitUntil() {} });
   const html = await res.text();
-  assert.match(html, /main\{padding-top:3rem\}/);
-  assert.match(html, /<main>\s*<h1>/);
+  assert.match(html, /header\{position:absolute/);
+  assert.match(html, /<main>\s*<div class="hero">\s*<h1>/);
+});
+
+test("the page is revalidated so a deploy shows at once, while the icons keep their day", async () => {
+  const page = await worker.fetch(new Request("https://build.flisk.si/"), env, { waitUntil() {} });
+  assert.equal(page.headers.get("cache-control"), "no-cache");
+  const icon = await worker.fetch(new Request("https://build.flisk.si/icon.svg"), env, { waitUntil() {} });
+  assert.equal(icon.headers.get("cache-control"), "public, max-age=86400");
+});
+
+test("keyboard focus on the prompt box has a visible ring", async () => {
+  const res = await worker.fetch(new Request("https://build.flisk.si/"), env, { waitUntil() {} });
+  const html = await res.text();
+  assert.match(html, /form:focus-within\{[^}]*outline:3px solid/);
+});
+
+// Runs the page's own inline script against a small fake DOM.
+async function pageScript() {
+  const html = await (await worker.fetch(new Request("https://build.flisk.si/"), env, { waitUntil() {} })).text();
+  const el = (extra) => ({ on: {}, addEventListener(type, fn) { this.on[type] = fn; }, ...extra });
+  const form = el({});
+  const textarea = el({ value: "", style: {}, scrollHeight: 40, form, setCustomValidity(m) { this.error = m; } });
+  const select = el({ value: "" });
+  const note = el({ textContent: "" });
+  const document = { querySelector: (q) => ({ textarea, select, ".note": note })[q] };
+  const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+  new Function("document", "addEventListener", "setInterval", script)(document, () => {}, () => {});
+  const submit = () => {
+    const sent = new Map();
+    form.on.formdata({ formData: sent });
+    return sent.get("q");
+  };
+  return { textarea, select, note, submit };
+}
+
+test("Plan, Back, then Build sends only what was typed", async () => {
+  const { textarea, select, submit } = await pageScript();
+  textarea.value = "A stopwatch app";
+  select.value = "Plan only, do not build yet: ";
+  assert.equal(submit(), "Plan only, do not build yet: A stopwatch app");
+  assert.equal(textarea.value, "A stopwatch app");
+  select.value = "";
+  assert.equal(submit(), "A stopwatch app");
+});
+
+test("a Plan request is limited so that chat receives all of it", async () => {
+  const { textarea, select, note } = await pageScript();
+  select.value = "Plan only, do not build yet: ";
+  textarea.value = "x".repeat(2000);
+  textarea.on.input();
+  assert.equal(textarea.maxLength + select.value.length, 2000);
+  assert.match(textarea.error, /Shorten your request/);
+  assert.match(note.textContent, /Limit: \d+ characters/);
 });

@@ -45,8 +45,81 @@ export declare function importCoverageSummary(importerStdout: string, options?: 
  */
 export declare function portRangeFindings(dir: string, files: string[], readFile?: (path: string) => string | null): CoverageFinding[];
 /**
+ * Reports Compose container/runtime keys (`extra_hosts`, `init`, `shm_size`, `stop_grace_period`, `read_only`, `tmpfs`, `security_opt`)
+ * when `flisk-import` neither translated nor listed them in `keys not translated:` (#629, #637).
+ */
+export declare function untranslatedContainerKeyFindings(dir: string, files: string[], importerStdout: string, readFile?: (path: string) => string | null): CoverageFinding[];
+/** Reports `depends_on` conditions like `service_completed_successfully` that Flisk downgrades (#606). */
+export declare function dependsOnConditionFindings(dir: string, files: string[], readFile?: (path: string) => string | null): CoverageFinding[];
+/** Extracts top-level `include:` file paths from a Compose file. */
+export declare function composeIncludeTargets(composeText: string): string[];
+/** Returns any `include:` targets in the root Compose file that do not exist on disk. */
+export declare function missingComposeIncludeTargets(dir: string, exists?: (path: string) => boolean, readFile?: (path: string) => string | null): string[];
+/** Reports dropped top-level `name`, `include`, and per-service `profiles` (#641). */
+export declare function composeStructureFindings(dir: string, files: string[], importerStdout: string, readFile?: (path: string) => string | null): CoverageFinding[];
+interface BuildSpec {
+    service: string;
+    context: string;
+    dockerfile: string;
+    target?: string;
+    args: string[];
+}
+/** Extracts per-service `build.target` and `build.args` from a Compose file (#612). */
+export declare function parseComposeBuildSpecs(composeText: string): BuildSpec[];
+/** Returns error messages for any `build.target` stage that does not exist in its Dockerfile. */
+export declare function missingBuildTargetErrors(dir: string, readFile?: (path: string) => string | null): string[];
+/** Coverage findings for `build.target` (dropped) and `build.args` (translated) (#612). */
+export declare function buildTargetAndArgsFindings(dir: string, files: string[], readFile?: (path: string) => string | null): {
+    dropped: CoverageFinding[];
+    byDesign: CoverageFinding[];
+};
+/**
+ * Finds `${VAR:-default}` fallbacks (whose default is dropped) and bare `$VAR` references
+ * (which the importer's `.env` note omits) inside Compose `environment:` blocks (#640).
+ */
+export declare function envInterpolationFindings(dir: string, files: string[], readFile?: (path: string) => string | null): {
+    dropped: CoverageFinding[];
+    approximated: CoverageFinding[];
+};
+/** Services in a Compose file that declare `build.cache_from`, which the importer drops. */
+export declare function composeBuildCacheFromServices(composeText: string): string[];
+/** Dropped findings for `build.cache_from` keys that `flisk-import` omits without a note. */
+export declare function buildCacheFromFindings(dir: string, files: string[], readFile?: (path: string) => string | null): CoverageFinding[];
+/**
+ * The `env_file` entries a Compose text declares, per service: a scalar, a block list of scalars
+ * or `{path, required}` maps, or a flow list. `required` is false only where Compose says so.
+ */
+export declare function composeEnvFiles(composeText: string): {
+    service: string;
+    path: string;
+    required: boolean;
+}[];
+/**
+ * The required `env_file` references a Compose file declares that do not exist (#593): the
+ * importer carries the paths into `envFile` without checking them, so a missing file (which
+ * Compose would reject) would otherwise import silently. Read from the Compose file like the
+ * port-range finding, because the plan never mentions `env_file`.
+ */
+export declare function envFileFindings(dir: string, files: string[], readFile?: (path: string) => string | null): CoverageFinding[];
+/**
+ * The entries a service's `secrets:` or `configs:` list references, per service, read from the
+ * Compose file. Handles `- name`, `- source: name` and the inline `[a, b]` form; the top-level
+ * `secrets:` and `configs:` declarations are not service references and are left out.
+ */
+export declare function composeServiceReferences(composeText: string, field: "secrets" | "configs"): {
+    service: string;
+    names: string[];
+}[];
+/**
+ * The service-level `secrets:` and `configs:` a Compose file references (#590). The importer does
+ * not translate them, so each is a dropped finding naming the service and entries, with the Flisk
+ * mechanism to use instead.
+ */
+export declare function serviceSecretsConfigsFindings(dir: string, files: string[], readFile?: (path: string) => string | null): CoverageFinding[];
+/**
  * The one block `flisk import` prints after the plan (#3108): each finding with the anchor of
  * its row in docs/project/ADOPTER-COVERAGE.md. Empty when nothing was dropped, approximated or
  * skipped by design.
  */
 export declare function formatCoverageBlock(coverage: ImportCoverage): string;
+export {};

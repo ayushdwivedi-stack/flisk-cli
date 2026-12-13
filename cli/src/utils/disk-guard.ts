@@ -79,7 +79,8 @@ export function diskRule(
       warnBelowGib,
       failMessage: (shown) =>
         `${shown}: running the project needs at least ${failBelowGib} GiB for logs and installs`,
-      warnMessage: (shown) => `${shown}: logs and installs may fail below ${failBelowGib} GiB`,
+      warnMessage: (shown) =>
+        `${shown}: below ${warnBelowGib} GiB; logs and installs fail below ${failBelowGib} GiB`,
       fix: NATIVE_DISK_CLEANUP_FIX,
     };
   }
@@ -88,7 +89,8 @@ export function diskRule(
     warnBelowGib,
     failMessage: (shown) =>
       `${shown}: building images needs at least ${failBelowGib} GiB, and a full disk damages Docker's image store`,
-    warnMessage: (shown) => `${shown}: image builds may fail below ${failBelowGib} GiB`,
+    warnMessage: (shown) =>
+      `${shown}: below ${warnBelowGib} GiB; image builds fail below ${failBelowGib} GiB`,
     fix: DISK_CLEANUP_FIX,
   };
 }

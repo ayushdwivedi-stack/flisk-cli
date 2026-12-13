@@ -11,6 +11,7 @@ import {
   checkPlatformGate,
   checkRootOptionGates,
 } from "../error-gate.js";
+import { buildProgram } from "../program.js";
 
 vi.mock("../../commands/help.js", () => ({
   showHelp: vi.fn(),
@@ -221,7 +222,64 @@ describe("checkHelpGates", () => {
     expect(leaf.help).toHaveBeenCalledTimes(1);
   });
 
+  it("prints the nested command's help for `-h <cmd> <sub>` like `help <cmd> <sub>` (#105)", () => {
+    const leaf = {
+      name: () => "check",
+      aliases: () => [] as string[],
+      commands: [] as Command[],
+      help: vi.fn(),
+    };
+    const parent = {
+      name: () => "mcp",
+      aliases: () => [] as string[],
+      commands: [leaf] as unknown as Command[],
+      help: vi.fn(),
+    };
+    const prog = {
+      commands: [parent] as unknown as Command[],
+      error: vi.fn(),
+    } as unknown as Command;
+
+    expect(checkHelpGates(["node", "flisk", "-h", "mcp", "check"], prog)).toBeUndefined();
+    expect(leaf.help).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes `-h <cmd>` like `help <cmd>` for every top-level command in the program (#105)", () => {
+    const program = buildProgram();
+    for (const cmd of program.commands) {
+      const name = cmd.name();
+      const argv = ["node", "flisk", "-h", name];
+      expect(checkHelpGates(argv, program), name).toBeUndefined();
+      expect(argv[2], name).toBe("help");
+    }
+    // `help` is not a program command, so `-h help` keeps the root help like `help -h` does.
+    const helpArgv = ["node", "flisk", "-h", "help"];
+    expect(checkHelpGates(helpArgv, program)).toBeUndefined();
+    expect(helpArgv[2]).toBe("-h");
+  });
+
   it("continues to parseAsync for a plain command", () => {
     expect(checkHelpGates(["node", "flisk", "status"], program)).toBeUndefined();
+  });
+
+  it("prints the version JSON envelope for --version --json and -v --json (#724)", () => {
+    for (const flag of ["--version", "-v"]) {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        expect(checkHelpGates(["node", "flisk", flag, "--json"], program)).toBe(0);
+        expect(log).toHaveBeenCalledTimes(1);
+        const parsed = JSON.parse(String(log.mock.calls[0]?.[0])) as {
+          schemaVersion: number;
+          data: { version: string; commit: string | null };
+          errors: unknown[];
+        };
+        expect(parsed.schemaVersion).toBe(1);
+        expect(typeof parsed.data.version).toBe("string");
+        expect("commit" in parsed.data).toBe(true);
+        expect(parsed.errors).toEqual([]);
+      } finally {
+        log.mockRestore();
+      }
+    }
   });
 });

@@ -100,13 +100,13 @@ export async function checkCrashLoopingContainers(projectName, secrets = [], run
     catch {
         return {
             name,
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "Docker not available - skipped crash-loop check",
         };
     }
     if (candidates.length === 0) {
-        return { name, didPass: true, isSkipped: true, message: "No project containers to check" };
+        return { name, didPass: null, isSkipped: true, message: "No project containers to check" };
     }
     let states;
     try {
@@ -121,7 +121,7 @@ export async function checkCrashLoopingContainers(projectName, secrets = [], run
         // A container removed between ps and inspect fails the whole batch; that is not a finding.
         return {
             name,
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "Containers changed while checking - skipped crash-loop check",
         };

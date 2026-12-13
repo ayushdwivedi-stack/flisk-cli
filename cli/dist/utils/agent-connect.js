@@ -42,6 +42,9 @@ export const HOST_SPECS = {
         next: [
             "Open this folder in Cursor and check that the `flisk` MCP server is listed and enabled in its MCP settings",
         ],
+        globalNext: [
+            "Open any Flisk project in Cursor and check that the `flisk` MCP server is listed and enabled in its MCP settings",
+        ],
     },
     codex: {
         label: "Codex",
@@ -53,6 +56,7 @@ export const HOST_SPECS = {
             "Start Codex in this folder (`codex`); it loads a project .codex/config.toml only for trusted projects",
             "Run /mcp inside Codex (or `codex mcp list`) to confirm `flisk` is connected",
         ],
+        globalNext: ["Run `codex mcp list` from a Flisk project to confirm `flisk` is listed"],
     },
     gemini: {
         label: "Gemini CLI",
@@ -249,7 +253,7 @@ export function connectAgentHost(options) {
             writeFileSync(change.path, contents);
         }
     }
-    const next = [...spec.next];
+    const next = [...(scope === "global" && spec.globalNext ? spec.globalNext : spec.next)];
     if (host === "codex" && scope === "project" && globalCodexSetsCwd(homeDir)) {
         next.push("Warning: ~/.codex/config.toml sets `cwd` on the flisk server, and Codex applies it to this project entry too, so tools may act on the wrong project. Remove that `cwd` from the global entry");
     }

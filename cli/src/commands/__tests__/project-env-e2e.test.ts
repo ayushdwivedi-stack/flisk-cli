@@ -1,6 +1,14 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -76,8 +84,10 @@ describe("project .env and secrets E2E", () => {
       "VERDACCIO_URL_DOCKER=http://verdaccio:4873\nTILT_ENV=dev\nDB_PASSWORD=0123456789abcdef0123456789abcdef\nSTRIPE_KEY=sk_test_keep_me\n",
     );
 
+    if (process.platform !== "win32") chmodSync(envPath, 0o664);
     runFlisk(["project", "--yes"], projectRoot);
 
+    if (process.platform !== "win32") expect(statSync(envPath).mode & 0o777).toBe(0o600);
     const env = readFileSync(envPath, "utf-8");
     expect(env).toMatch(/^JWT_SECRET=[0-9a-f]{64}$/m);
     expect(env).toMatch(/^DB_PASSWORD=0123456789abcdef0123456789abcdef$/m);

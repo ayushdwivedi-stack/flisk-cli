@@ -17,7 +17,7 @@ Run: flisk upgrade
 
 - It is a **floor**: newer versions pass. Nothing pins an exact version.
 - The value must be `MAJOR.MINOR.PATCH`; anything else fails the check.
-- `flisk up` checks it first, before the Docker checks and before Tilt starts, and exits 1 with the two lines above. A malformed value stops it too. A project without `minFliskVersion` is not checked.
+- `flisk up` checks it before Docker and Tilt start. A malformed version returns `FLISK_VERSION_INVALID` in `flisk up --json`. Correct the version in `.flisk/project.json` or remove the minimum when the project has none.
 - `flisk up --dry-run` runs the same check and exits 1 on a failure, as it does for generated-file drift; nothing is started either way.
 - `flisk up --ignore-version` skips the check and prints a warning. Use it only to get past a pin you know is stale; `flisk doctor` still reports it.
 

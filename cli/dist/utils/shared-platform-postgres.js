@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_PHASES } from "../generator/project-config.js";
 import { isDatabaseCapabilityEnabled } from "./capabilities.js";
 import { DATABASE_MANAGEMENT_FEATURE } from "./constants.js";
 import { dependsOnOf } from "./dependency-graph.js";
@@ -38,6 +39,10 @@ export function databaseResourceNames(resources) {
 /** True when a dependsOn name means the shared platform Postgres: one of its aliases, or a `database` resource. */
 export function namesSharedPlatformPostgres(name, databaseNames = []) {
     return isSharedPlatformPostgresDependency(name) || databaseNames.includes(name);
+}
+/** The phase table of a project.json; a trimmed local-runtime file (#119) means the default table. */
+function phasesOf(parsed) {
+    return (parsed.phases ?? (parsed.stacks ? {} : DEFAULT_PHASES));
 }
 function readTextIfExists(path) {
     try {
@@ -110,7 +115,7 @@ function projectJsonFeatureOn(projectRoot) {
     const parsed = readProjectJson(projectRoot);
     if (!parsed)
         return false;
-    const phases = (parsed.phases ?? {});
+    const phases = phasesOf(parsed);
     for (const phase of PHASE_KEYS) {
         const stacks = phases[phase]?.enabledStacks;
         if (Array.isArray(stacks) && stacks.includes(DATABASE_MANAGEMENT_FEATURE)) {
@@ -136,8 +141,12 @@ export function databaseManagementEnabled(projectRoot, options) {
         return true;
     return false;
 }
-/** Known names for unknown-dependsOn detection: discovered services/stacks + project stacks/infra. */
-function knownDependsonNames(projectRoot, resources) {
+/**
+ * Known names for unknown-dependsOn detection: discovered services/stacks + project stacks/infra.
+ * Shared by the shared-Postgres evaluation and the capability-independent unknown-dependsOn check, so
+ * a dependsOn naming a project-declared stack or infra name is never reported as unknown.
+ */
+export function knownDependsonNames(projectRoot, resources) {
     const known = new Set();
     for (const name of POSTGRES_DEPENDENCY_NAMES)
         known.add(name);
@@ -148,7 +157,7 @@ function knownDependsonNames(projectRoot, resources) {
     }
     const parsed = readProjectJson(projectRoot);
     if (parsed) {
-        const phases = (parsed.phases ?? {});
+        const phases = phasesOf(parsed);
         for (const phase of PHASE_KEYS) {
             const stacks = phases[phase]?.enabledStacks;
             if (Array.isArray(stacks)) {

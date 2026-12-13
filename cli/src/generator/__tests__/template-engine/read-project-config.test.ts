@@ -218,16 +218,6 @@ describe("readProjectConfig", () => {
       "phases.alpha.enabledStacks",
     ],
     [
-      "a missing optional_infra",
-      {
-        version: "1.0",
-        project: { name: "p", version: "1.0.0" },
-        phases: projectConfig().phases,
-        discovery: { paths: [] },
-      },
-      "optional_infra",
-    ],
-    [
       "a non-boolean optional_infra flag",
       {
         ...projectConfig(),

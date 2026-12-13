@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { DiscoveredResource } from "../types/index.js";
 import { expandEnvValue } from "./env-expand.js";
+import { healthCheckPathOf, isHealthCheckDisabled } from "./service-manifest-health.js";
 
 /**
  * Containers in a local-process run (mixed runtime). A project whose app runs as local processes often keeps its database and
@@ -29,6 +30,18 @@ export function isNativeContainerService(resource: DiscoveredResource): boolean 
   if (typeof config.command === "string" && config.command.trim() !== "") return false;
   if (typeof config.image !== "string" || config.image.trim() === "") return false;
   return config.dockerfile === undefined && config.buildContext === undefined;
+}
+
+/**
+ * A container in a local-process run that answers no HTTP: no HTTP health path (none declared, or the health check is disabled
+ * or a command or port probe). Its address is `localhost:<port>`, not a web link. A `webUi: true` container is always HTTP.
+ * Shared by the run plan (`url`) and `flisk status` / `flisk networks`, so every surface prints the same address.
+ */
+export function isNonHttpNativeContainer(resource: DiscoveredResource): boolean {
+  if (!isNativeContainerService(resource)) return false;
+  const config = (resource.config ?? {}) as Record<string, unknown>;
+  if (config.webUi === true) return false;
+  return isHealthCheckDisabled(config) || !healthCheckPathOf(config);
 }
 
 /** The container name for a service: one per project and service, so a second `flisk up` replaces the first. */

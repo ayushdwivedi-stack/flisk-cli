@@ -303,13 +303,12 @@ export async function checkDockerBuildCache(
       "--format",
       "{{.Type}}\t{{.TotalCount}}\t{{.Size}}\t{{.Reclaimable}}",
     ]);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+  } catch {
     return {
       name: DOCKER_BUILD_CACHE_CHECK,
-      didPass: true,
+      didPass: null,
       isSkipped: true,
-      message: `Could not read Docker build cache: ${msg.split(/\r?\n/)[0]}`,
+      message: "Could not read Docker build cache - skipped (Docker may be unavailable)",
     };
   }
 
@@ -317,7 +316,7 @@ export async function checkDockerBuildCache(
   if (!info) {
     return {
       name: DOCKER_BUILD_CACHE_CHECK,
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Could not parse Docker build cache information",
     };

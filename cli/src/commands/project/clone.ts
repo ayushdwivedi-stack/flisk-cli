@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { cwd, execPath } from "node:process";
 import { fileURLToPath } from "node:url";
 import chalk from "chalk";
+import { copyDefault, DEFAULT_PHASES } from "../../generator/project-config.js";
 import {
   generateMasterConfigs,
   projectNeedsContainerFiles,
@@ -19,6 +20,7 @@ import { errorFactories, FliskError, showErrorAndExit } from "../../utils/errors
 import { ensureDirectory, writeJsonFile } from "../../utils/file-helpers.js";
 import { showCommandHeader, showDetail } from "../../utils/formatting.js";
 import { writeLanggraphProject } from "../../utils/langgraph-template.js";
+import { isLocalRuntime } from "../../utils/native-service.js";
 import { writeNextPostgresProject } from "../../utils/next-postgres-template.js";
 import { LOCKFILE_COMMAND } from "../../utils/npm-lockfile.js";
 import { PROJECT_FEATURES } from "../../utils/project-features.js";
@@ -29,7 +31,7 @@ import {
   templateTargetDir,
 } from "../../utils/project-templates.js";
 import { writeSecurityProject } from "../../utils/security-template.js";
-import { discoverStackNames } from "../../utils/services.js";
+import { discoverResourcesWithProblems, discoverStackNames } from "../../utils/services.js";
 import { writeSuperAgentProject } from "../../utils/super-agent-template.js";
 import { writeSwarmProject } from "../../utils/swarm-template.js";
 import { stripTemplateExtras } from "../../utils/template-extras.js";
@@ -69,6 +71,13 @@ export function syncDiscoveredStacksToPreAlpha(
   projectConfig: ProjectConfig,
   discoveredStacks: string[],
 ): string[] {
+  if (!projectConfig.phases) {
+    // A trimmed local-runtime file (#119) has no phase table. With no discovered stacks there is
+    // nothing to record, so it stays trimmed; with stacks, the table is needed to record them, so
+    // it is created from the defaults and the file becomes a full one.
+    if (discoveredStacks.length === 0) return [];
+    projectConfig.phases = copyDefault(DEFAULT_PHASES);
+  }
   const assignedServices = getAssignedStackServices(projectConfig);
   const missingStacks = discoveredStacks.filter((stack) => !assignedServices.has(stack));
 
@@ -396,13 +405,87 @@ export const DEFAULT_PROJECT_JSON: ProjectConfig = {
 };
 
 /**
+ * The shape `.flisk/project.json` takes for a local-runtime project (#119): only the blocks the
+ * local runtime reads - `version`, `project` (name/version) and `discovery` (paths). The phase
+ * table, `enabledStacks` and `optional_infra` flags describe Docker/Tilt infrastructure a local
+ * project cannot use, so they are omitted; readers fall back to the current defaults for the
+ * missing blocks (`normalizeProjectConfig` in `generator/project-config.ts`).
+ */
+export const LOCAL_DEFAULT_PROJECT_JSON = {
+  version: "1.0",
+  project: {
+    name: "",
+    version: "1.0.0",
+  },
+  discovery: {
+    paths: ["services/*/*"],
+  },
+};
+
+/**
+ * True when a project root should get the trimmed local-runtime project.json (#119): every
+ * service runs as a local process and no service declares a stack (a stack would need the phase
+ * table to record it). Vacuously true for an empty folder. A missing or unreadable folder has no
+ * services, so it counts as local. The internal discovery is discarded afterwards
+ * (`clearDiscoveryCache`) so later discovery in the same process re-walks the folder instead of
+ * reusing this snapshot.
+ */
+export function isLocalRuntimeProject(projectRoot: string): boolean {
+  let resources: DiscoveredResource[] = [];
+  try {
+    resources = discoverResourcesWithProblems(projectRoot).resources;
+  } catch {
+    resources = [];
+  } finally {
+    clearDiscoveryCache();
+  }
+  return isLocalRuntime(resources) && discoverStackNames(projectRoot, resources).length === 0;
+}
+
+/**
+ * Whether a raw parsed project.json already carries Docker content (#119): any non-empty
+ * `enabledStacks`/`services` list, or any `optional_infra` flag set to true. A `--force --yes`
+ * reset of such a file must rewrite the full shape, not trim it away.
+ */
+export function rawConfigHasDockerContent(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const obj = raw as Record<string, unknown>;
+  for (const key of ["phases", "stacks"]) {
+    const table = obj[key] as
+      | Record<string, { enabledStacks?: unknown; services?: unknown }>
+      | undefined;
+    if (table && typeof table === "object") {
+      for (const phase of Object.values(table)) {
+        const list = phase?.enabledStacks ?? phase?.services;
+        if (Array.isArray(list) && list.length > 0) return true;
+      }
+    }
+  }
+  const infra = obj.optional_infra as Record<string, unknown> | undefined;
+  if (infra && typeof infra === "object") {
+    return Object.values(infra).some((v) => v === true);
+  }
+  return false;
+}
+
+/**
  * Writes .flisk/project.json with the defaults `flisk project --yes` uses, and nothing else: no generated Tiltfile, Compose file,
  * .env or engine copy. `flisk up` uses it to adopt a directory of `command` services as a project, so `flisk down` and
- * `flisk doctor` find it afterwards.
+ * `flisk doctor` find it afterwards. A local-runtime project (every service a local process, or no services at all)
+ * gets the trimmed shape; anything needing Docker/Tilt gets the full file. Returns the config that was written.
  */
-export function writeDefaultProjectConfig(projectRoot: string): void {
-  const projectConfig = JSON.parse(JSON.stringify(DEFAULT_PROJECT_JSON)) as ProjectConfig;
-  projectConfig.project.name = deriveProjectName(basename(projectRoot), projectRoot);
+export function writeDefaultProjectConfig(
+  projectRoot: string,
+  options: { name?: string } = {},
+): ProjectConfig {
+  const projectConfig = JSON.parse(
+    JSON.stringify(
+      isLocalRuntimeProject(projectRoot) ? LOCAL_DEFAULT_PROJECT_JSON : DEFAULT_PROJECT_JSON,
+    ),
+  ) as ProjectConfig;
+  projectConfig.project.name =
+    options.name ?? deriveProjectName(basename(projectRoot), projectRoot);
   ensureDirectory(join(projectRoot, ".flisk"));
   writeJsonFile(join(projectRoot, ".flisk", PROJECT_JSON), projectConfig);
+  return projectConfig;
 }

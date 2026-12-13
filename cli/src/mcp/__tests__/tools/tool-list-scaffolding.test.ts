@@ -156,14 +156,17 @@ describe("tool list", () => {
       type: "backend",
       stack: "shop",
     });
-    // resource_create returns the command's --json envelope; project_init still returns its text output.
+    // resource_create and project_init both return the command's --json envelope.
     expect(created).toEqual({
       data: { schemaVersion: 1, data: {}, errors: [] },
       isError: false,
     });
     await call("stack_assign", { stack: "shop", resources: ["api"] });
     const initialized = await call("project_init", { projectPath: fixture.projectDir });
-    expect(initialized).toEqual({ data: { exitCode: 0, output: stdout }, isError: false });
+    expect(initialized).toEqual({
+      data: { schemaVersion: 1, data: {}, errors: [] },
+      isError: false,
+    });
     await call("project_init", { template: "agent-stack" });
     await call("config_regenerate", {});
     await call("config_regenerate", { dryRun: false });
@@ -173,8 +176,8 @@ describe("tool list", () => {
         cwd: fixture.projectDir,
       },
       { args: ["stack", "shop", "--resources=api", "--json"], cwd: undefined },
-      { args: ["project", "--yes"], cwd: fixture.projectDir, timeoutMs: 300_000 },
-      { args: ["project", "agent-stack", "--yes"], cwd: undefined, timeoutMs: 300_000 },
+      { args: ["project", "--yes", "--json"], cwd: fixture.projectDir, timeoutMs: 300_000 },
+      { args: ["project", "agent-stack", "--yes", "--json"], cwd: undefined, timeoutMs: 300_000 },
       { args: ["config", "regenerate", "--dry-run", "--json"], cwd: undefined },
       { args: ["config", "regenerate", "--json"], cwd: undefined },
     ]);
@@ -297,7 +300,8 @@ describe("tool list", () => {
       ["agent_sessions", {}, "resource is required"],
       ["agent_list", { stack: "a b" }, "stack must be a name"],
       ["logs", { services: ["ok", "-bad"] }, "services must be an array of names"],
-      ["logs", { tail: 0 }, "tail must be a positive integer"],
+      ["logs", { tail: 0 }, "tail must be an integer from 1 to 10000"],
+      ["logs", { tail: 10001 }, "tail must be an integer from 1 to 10000"],
       ["logs", { since: "soon" }, "since must be a duration such as 30s, 5m or 1h"],
       ["logs", { run: "latest" }, "run must be current, previous or a run id"],
       ["doctor", { noPing: "yes" }, "noPing must be a boolean"],

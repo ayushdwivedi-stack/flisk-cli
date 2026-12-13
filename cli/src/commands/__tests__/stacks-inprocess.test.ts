@@ -143,17 +143,18 @@ describe("flisk stacks (in-process)", () => {
     expect(envelope.errors).toEqual([{ code: "INTERNAL", message: "manifest scan exploded" }]);
   });
 
-  it("lists stack names with service counts by default", async () => {
+  it("lists stack names with resource counts by default", async () => {
     const run = await runStacks([]);
 
     expect(run.status).toBeUndefined();
     expect(run.stdout).toContain("Found 2 stacks:");
-    expect(run.stdout).toMatch(/ {2}shop\n\s+2 services/);
-    expect(run.stdout).toMatch(/ {2}ops\n\s+1 service\b/);
+    expect(run.stdout).toMatch(/ {2}shop\n\s+2 resources/);
+    expect(run.stdout).toMatch(/ {2}ops\n\s+1 resource\b/);
+    expect(run.stdout).toContain("--services to see all resources");
     expect(run.stdout).toContain("Run with --verbose for more details");
   });
 
-  it("counts a stack with no resource entry as zero services", async () => {
+  it("counts a stack with no resource entry as zero resources", async () => {
     const context = contextWith([{ name: "empty", description: "", resources: [] }]);
     context.resourcesByStack = new Map();
     discovery.createDiscoveryContext.mockReturnValue(context);
@@ -161,7 +162,7 @@ describe("flisk stacks (in-process)", () => {
     const run = await runStacks([]);
 
     expect(run.stdout).toContain("Found 1 stack:");
-    expect(run.stdout).toMatch(/empty\n\s+0 services/);
+    expect(run.stdout).toMatch(/empty\n\s+0 resources/);
   });
 
   it("--verbose prints each stack's description without services", async () => {
@@ -177,13 +178,23 @@ describe("flisk stacks (in-process)", () => {
   it("--verbose lists each resource with its type, unlike the default listing", async () => {
     const run = await runStacks(["--verbose"]);
 
-    // Each stack shows a service count using the same "services" wording as the default branch...
-    expect(run.stdout).toMatch(/shop\n\s+Storefront and API\n\s+2 services/);
-    expect(run.stdout).toMatch(/ops\n\s+Background jobs\n\s+1 service\b/);
+    // Each stack shows the same resource count as the default view.
+    expect(run.stdout).toMatch(/shop\n\s+Storefront and API\n\s+2 resources/);
+    expect(run.stdout).toMatch(/ops\n\s+Background jobs\n\s+1 resource\b/);
     // ...and then lists every resource by name with its type.
     expect(run.stdout).toMatch(/ {4}web {2}frontend/);
     expect(run.stdout).toMatch(/ {4}orders-api {2}backend/);
     expect(run.stdout).toMatch(/ {4}jobs {2}worker/);
+  });
+
+  it("prints the generated count only once in the verbose view", async () => {
+    discovery.createDiscoveryContext.mockReturnValue(
+      contextWith([
+        { name: "shop", description: "1 resource", resources: [makeResource("web", "frontend")] },
+      ]),
+    );
+    const run = await runStacks(["--verbose"]);
+    expect(run.stdout.match(/1 (?:resource|service)\b/g)).toEqual(["1 resource"]);
   });
 
   it("--verbose shows a resource's port when it has one", async () => {
@@ -205,13 +216,13 @@ describe("flisk stacks (in-process)", () => {
     expect(run.stdout).toMatch(/ {4}shop-demo-api {2}backend {2}:4000/);
   });
 
-  it("--services lists each stack's services", async () => {
+  it("--services lists each stack's resources", async () => {
     const run = await runStacks(["--services"]);
 
     expect(run.stdout).toMatch(
-      /shop\n\s+Storefront and API\n\s+Services:\n {4}web\n {4}orders-api/,
+      /shop\n\s+Storefront and API\n\s+2 resources\n\s+Resources:\n {4}web\n {4}orders-api/,
     );
-    expect(run.stdout).toMatch(/ops\n\s+Background jobs\n\s+Services:\n {4}jobs/);
+    expect(run.stdout).toMatch(/ops\n\s+Background jobs\n\s+1 resource\n\s+Resources:\n {4}jobs/);
   });
 
   it("shows the empty state when the project has no stacks", async () => {

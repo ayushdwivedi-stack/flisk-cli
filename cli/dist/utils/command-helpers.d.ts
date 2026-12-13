@@ -6,7 +6,7 @@ export declare const NO_POSITIONAL_HINTS: Readonly<Record<string, string>>;
 /**
  * Routes a command's usage errors (unknown option or command, missing argument or option
  * value, excess arguments) to the `{schemaVersion, data: null, errors}` envelope on stdout when
- * `--json` is requested, with the same exit code. Without `--json` the output is unchanged.
+ * `--json` is requested. In text mode, unknown commands and options point to the relevant help.
  * `hint` is added as a suggestion for excess positional arguments (#4246, #4251).
  */
 export declare function routeUsageErrorsToJson<T extends Command>(command: T, hint?: string): T;

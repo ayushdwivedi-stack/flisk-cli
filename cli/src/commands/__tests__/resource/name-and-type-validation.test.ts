@@ -78,7 +78,9 @@ describe("parseResourceType", () => {
       expect(() => parseResourceType(type), type).not.toThrow();
     }
     expect(() => parseResourceType("bogus")).toThrow(
-      new RegExp(`Supported types: ${[...RESOURCE_CREATE_TYPE_VALUES, "sdk"].join(", ")}\\.`),
+      new RegExp(
+        `Supported types: ${[...RESOURCE_CREATE_TYPE_VALUES, "sdk", "byo"].join(", ")}\\.`,
+      ),
     );
   });
 

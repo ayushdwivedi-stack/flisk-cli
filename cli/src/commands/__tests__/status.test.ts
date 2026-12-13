@@ -284,10 +284,11 @@ describe("flisk status", () => {
     expect(output).not.toContain("flisk list-stacks");
     expect(output).toContain('Run "flisk up <stack-name>" to start a stack.');
 
-    // Resource names are only listed with --verbose.
+    // Services section lists every discovered resource with its unknown state (#706).
     for (const { appName } of FIXTURE_SERVICES) {
-      expect(output).not.toContain(appName);
+      expect(output).toContain(appName);
     }
+    expect(output).toContain("unknown: no Tilt answers on port 10350");
   });
 
   it("points to the Tilt install guide when Tilt is not installed", async () => {
@@ -352,13 +353,16 @@ describe("flisk status", () => {
     expect(await runStatus(["--stacks"])).toBe(await runStatus());
   });
 
-  it("prints the default summary with --resources", async () => {
-    // The text report does not read --resources yet; its resource count line is
-    // part of the default output. Update this test if the flag gains a listing.
-    const output = await runStatus(["--resources"]);
+  it("omits the stack section in text and JSON output with --no-stacks", async () => {
+    const text = await runStatus(["--no-stacks"]);
+    expect(text).toContain("Resources: 4 discovered");
+    expect(text).not.toContain("Stacks:");
+    expect(text).not.toContain("api: 2 resources");
+    expect(text).not.toContain('Run "flisk stacks" to see all stacks.');
 
-    expect(output).toBe(await runStatus());
-    expect(output).toContain("Resources: 4 discovered");
+    const json = JSON.parse(await runStatus(["--no-stacks", "--json"]));
+    expect(json.data.resources).toHaveLength(4);
+    expect(json.data.stacks).toBeUndefined();
   });
 
   it("reports an empty project without stack lines", async () => {
@@ -1328,6 +1332,13 @@ describe("flisk status in a local-process project", () => {
     expect(output).not.toContain("unknown");
   });
 
+  it("--unhealthy does not call stopped services healthy", async () => {
+    const output = await runStatus(["--unhealthy"]);
+
+    expect(output).not.toContain("All services are healthy");
+    expect(output).toContain("Not running: api, web");
+  });
+
   it("fails --strict with nothing is running when every service is stopped", async () => {
     const errors: string[] = [];
     const err = vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
@@ -1343,6 +1354,27 @@ describe("flisk status in a local-process project", () => {
     } finally {
       process.exitCode = undefined;
       err.mockRestore();
+    }
+  });
+
+  it("fails --strict and names the stopped service when one service is up and one is stopped (#601)", async () => {
+    const runDir = writeRunState({
+      api: { pid: process.pid, port: 3001, ready: true },
+      // web is not in the run on record: it reads stopped while the run is up.
+    });
+    const errors: string[] = [];
+    const err = vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
+      errors.push(parts.map(String).join(" "));
+    });
+    try {
+      process.exitCode = undefined;
+      await runStatus(["--strict"]);
+      expect(process.exitCode).toBe(1);
+      expect(errors).toEqual(["flisk status --strict: 1 service not ready: web"]);
+    } finally {
+      process.exitCode = undefined;
+      err.mockRestore();
+      rmSync(runDir, { recursive: true, force: true });
     }
   });
 
@@ -1413,5 +1445,42 @@ describe("flisk status in a local-process project", () => {
     } finally {
       rmSync(runDir, { recursive: true, force: true });
     }
+  });
+
+  it("throws STACK_NOT_FOUND for an unknown --stack (#700)", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new Error(`EXIT:${code}`);
+    }) as never);
+    let output = "";
+    try {
+      await expect(
+        statusCommand.parseAsync(["--stack", "nope", "--json"], { from: "user" }),
+      ).rejects.toThrow("EXIT:1");
+      expect(log).toHaveBeenCalled();
+      output = String(log.mock.calls.at(-1)?.[0] ?? "");
+    } finally {
+      exitSpy.mockRestore();
+      log.mockRestore();
+    }
+    const parsed = JSON.parse(output) as {
+      data: unknown;
+      errors: Array<{ code: string; message: string; suggestions: string[] }>;
+    };
+    expect(parsed.data).toBeNull();
+    expect(parsed.errors[0]).toMatchObject({
+      code: "STACK_NOT_FOUND",
+      message: 'Stack "nope" not found',
+    });
+  });
+
+  it("explains that --tilt does not apply in text and --json (#645)", async () => {
+    const text = await runStatus(["--tilt"]);
+    expect(text).toContain("Tilt does not apply: this project runs local processes.");
+    const json = JSON.parse(await runStatus(["--tilt", "--json"])) as {
+      data: { runtime: string; tiltNote?: string };
+    };
+    expect(json.data.runtime).toBe("native");
+    expect(json.data.tiltNote).toBe("Tilt does not apply: this project runs local processes");
   });
 });

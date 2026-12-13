@@ -16,6 +16,7 @@ import {
   showErrorAndExit,
   UNKNOWN_RESOURCE_CODE,
   UnknownResourceError,
+  unknownResourceSuggestions,
   withTiltCheck,
 } from "../errors.js";
 import { toMachineError } from "../machine-output.js";
@@ -696,5 +697,12 @@ describe("handleTiltFailure", () => {
     expect(() => handleTiltFailure("down", 1)).toThrow("process.exit(1)");
 
     expect(errorOutput(err)).toContain("tilt down failed with exit code 1");
+  });
+});
+
+describe("unknownResourceSuggestions", () => {
+  it("lists Resources in alphabetical order regardless of discovery order (#711)", () => {
+    const suggestions = unknownResourceSuggestions("nope", ["web", "api", "jj", "a"]);
+    expect(suggestions).toContain("Resources: a, api, jj, web");
   });
 });

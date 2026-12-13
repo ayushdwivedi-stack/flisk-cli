@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import chalk from "chalk";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import type { DiscoveredResource } from "../types/index.js";
 import { cliInvocation } from "../utils/cli-invocation.js";
 import { dependsOnOf } from "../utils/dependency-graph.js";
@@ -10,8 +10,13 @@ import { getDeferredResourceNames } from "../utils/doctor-runtime.js";
 import { errorFactories, FliskError, ProcessExitError, runCommand } from "../utils/errors.js";
 import { resolveRuntimeTiltPort } from "../utils/host-port-config.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
-import { nativeServiceStates } from "../utils/native-runtime.js";
+import {
+  isProcessAlive,
+  nativeServiceStates,
+  readNativeRunState,
+} from "../utils/native-runtime.js";
 import { isNativeProject } from "../utils/native-service.js";
+import { isNativeUpStarting } from "../utils/native-up.js";
 import { resolveCommandProject } from "../utils/project-resolution.js";
 import { deriveServiceStates } from "../utils/service-runtime-state.js";
 import {
@@ -61,7 +66,7 @@ function printLogTails(result: ServiceWaitOutcome): void {
 export const waitCommand = new Command("wait")
   .description("Wait until services are healthy")
   .argument("[services...]", "Only wait for these services (default: every service)")
-  .option("--timeout <seconds>", "How long to wait before giving up", "1800")
+  .addOption(new Option("--timeout <seconds>", "How long to wait before giving up").default(1800))
   .option("--json", "Output one JSON envelope with every service's state", false)
   .option(
     "--project <path>",
@@ -105,6 +110,20 @@ export const waitCommand = new Command("wait")
       let lastTiltText: string | null = null;
       const snapshot = async (): Promise<ServiceWaitSnapshot> => {
         if (native && projectRoot) {
+          const run = readNativeRunState(projectRoot);
+          if ((!run || !isProcessAlive(run.pid)) && !isNativeUpStarting(projectRoot)) {
+            const message = "No services of this project are running. Start them with: flisk up";
+            if (options.json) {
+              console.log(
+                JSON.stringify(
+                  createMachineEnvelope(null, [{ code: "SERVICES_NOT_RUNNING", message }]),
+                ),
+              );
+              console.error(message);
+              process.exit(1);
+            }
+            throw new FliskError(message);
+          }
           const states = nativeServiceStates(projectRoot, selected);
           return { states };
         }
@@ -171,6 +190,7 @@ export const waitCommand = new Command("wait")
 
       const result = await waitForServices(resources, services, timeoutSeconds, {
         snapshot,
+        mayBeStopped: deferred,
         fetchLogTails: async (names) => {
           const report = await fetchUnhealthyReport(cliInvocation, projectRoot ?? process.cwd());
           const wanted = new Set(names);
@@ -237,10 +257,7 @@ export const waitCommand = new Command("wait")
       if (!result.ready) {
         console.error(chalk.red(`flisk wait: ${result.message}`));
         printLogTails(result);
-        throw new FliskError(
-          result.message,
-          result.services.map((service) => `See: flisk logs --service ${service.name}`),
-        );
+        process.exit(1);
       }
       console.log(chalk.green(`✓ ${result.message}`));
       for (const service of result.services) {

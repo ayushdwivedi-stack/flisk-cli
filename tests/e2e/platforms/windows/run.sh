@@ -57,17 +57,15 @@ W5() { # native Windows runs the demo without Docker
 W6() { # npm install with lifecycle scripts in a fresh Windows clone
   log "W6 npm install with lifecycle scripts in a fresh clone"
   local clone="$SUITE_ROOT/npm-install-clone"
-  local hooks_path
   rm -rf "$clone"
   git clone --no-local "$REPO_ROOT" "$clone"
-  # This repository does not ship .githooks, so give the clone one to exercise the hooksPath branch of `prepare`.
-  mkdir -p "$clone/.githooks"
   (
     cd "$clone"
     npm install --ignore-scripts=false --legacy-peer-deps --package-lock=false --no-audit --no-fund # NOSONAR
   )
-  hooks_path="$(git -C "$clone" config --local --get core.hooksPath)"
-  [[ "$hooks_path" = ".githooks" ]] || die "prepare did not set core.hooksPath in the clone: '$hooks_path'"
+  if git -C "$clone" config --local --get core.hooksPath; then
+    die "npm install unexpectedly configured core.hooksPath in the clone"
+  fi
   # The clean scripts use the same Node helper on native Windows; run both from npm to cover cmd.exe script execution.
   (
     cd "$clone"

@@ -37,6 +37,7 @@ The *Linux amd64 CI* column marks repositories also run on Linux amd64 CI (`nigh
 | `ports` with `${VAR:-d}` host side | `extraPorts` `publish` | 1.4.26 | yes | tubehaus, EDDI | covered |
 | `ports` with a variable and no default | `extraPorts` `publish` | 1.4.29 | yes | any-sync | tested, limit: the container port stays literal |
 | <a id="cov-port-ranges"></a>`ports` with a host or container port range (`"3000-3002:80"`) | none; the rewritten mapping is removed | main (unreleased) | dropped with a note | none yet | open: host port ranges are not carried over (issue #156); publish one port or edit service.json |
+| <a id="cov-build-context"></a>`build` with a context directory or Dockerfile that does not exist | none; the dangling build fields are removed | main (unreleased) | dropped with a note | none yet | open: a missing build context is still claimed with a Dockerfile (issue #184); create the directory and Dockerfile or drop the build |
 | named volumes | `volumes` | 1.4.24 | yes | all | covered |
 | volume with its own Docker name | `volumes[].name` | 1.4.27 | yes | nosia, Lychee, pl_mail | covered |
 | bind mounts inside the project | `volumes` (relative path) | 1.4.24 | yes | Lychee | covered |
@@ -48,7 +49,7 @@ The *Linux amd64 CI* column marks repositories also run on Linux amd64 CI (`nigh
 | `healthcheck.start_period` | `healthCheck.startPeriod` | 1.4.27 | yes | Lychee, EDDI | covered |
 | `healthcheck: disable` | `healthCheck: false` | 1.4.0 (`healthCheck: false`) | yes | pl_mail | covered |
 | `depends_on` with conditions | `dependsOn` objects | main (unreleased) | yes | nosia, EDDI, wger | tested: condition-aware startup orchestration (service_started, service_healthy, service_completed_successfully); not yet run on nosia, EDDI or wger |
-| `restart: on-failure:N` | `restart` | 1.4.27 | yes | nosia | covered |
+| `restart: "no"`, `always`, `unless-stopped`, `on-failure`, `on-failure:N` | `restart` | 1.4.27 | yes | nosia | covered by the pinned importer; explicit policies are not reported as dropped (#613) |
 | <a id="cov-no-restart"></a>no `restart` set | none (Flisk restarts after a crash or reboot) | n/a | yes | pl_mail, EDDI | by design: Compose would not restart |
 | `cap_add`, `cap_drop`, `read_only`, `user`, `security_opt`, `shm_size`, `init` | `container` | 1.4.24 | yes | tubehaus, Lychee | covered |
 | `tmpfs`, `env_file` | `container.tmpfs`, `envFile` | 1.4.27 | yes | Lychee | covered |
@@ -62,14 +63,17 @@ The *Linux amd64 CI* column marks repositories also run on Linux amd64 CI (`nigh
 | `extra_hosts` with a variable address | `container.extraHosts` | 1.4.29 | yes | open-mercato | tested |
 | `ulimits` | `container.ulimits` | 1.4.27 | yes | EDDI | tested |
 | build `args` | `buildArgs` | 1.4.28 | yes | pl_mail | tested |
+| <a id="cov-build-cache-from"></a>`build.cache_from` | none | n/a | dropped with a note | #638 | open |
 | `logging` | `logging` | 1.4.28 | yes | wger | tested |
 | image with `${VAR}` or `${VAR:-d}` | `image` | 1.4.27 | yes | pl_mail | covered |
 | image with `${VAR:?message}` | `image` | 1.4.28 | yes | any-sync | tested |
+| <a id="cov-env-interpolation"></a>`environment` with `${VAR:-default}` or bare `$VAR` | `.env` reference (without fallback) | n/a | fallback dropped with a note | #640 | open |
 | `network_mode: service:x` | `sidecarOf` | 1.4.24 | yes | tubehaus | covered |
 | `include:`, `extends:`, anchors | resolved by the importer | n/a (importer) | yes | wger, nosia | tested, a plan note says when Compose is missing |
 | <a id="cov-container-name"></a>`container_name` | none, Flisk names containers | n/a | dropped with a note | Lychee | by design |
 | <a id="cov-networks"></a>several or named custom `networks` | the default network | n/a | ignored with a note | Lychee | open: a service that needs two isolated networks is not expressible |
 | `command` on a service that has `build:` | `container.command` | 1.4.31 (`container.command`) | yes | none yet | covered |
+| <a id="cov-service-secrets-configs"></a>a service's `secrets:` and `configs:` | none; the import names each entry | n/a | dropped with a note | catchpoint/WebPageTest, sameersbn/docker-gitlab | open: Compose secrets and configs are not mounted; use `secrets.required` and the project `.env` for secrets, env in service.json for configs (issue #590) |
 | top-level Compose `secrets:` and `configs:` | `secrets.files`, `configs` | unreleased (after 1.4.33) | not yet released | catchpoint/WebPageTest, sameersbn/docker-gitlab | tested |
 | a web UI behind the proxy | `webUi: true` | 1.4.29 | set by hand | TREK, wanderer | tested, not checked in a browser; the importer cannot tell UI from API |
 

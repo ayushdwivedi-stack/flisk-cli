@@ -199,6 +199,23 @@ describe("flisk stack command scriptability", () => {
     expect(JSON.parse(fs.readFileSync(apiManifest, "utf8")).stack).toBe("");
   });
 
+  it("reports an invalid stack name before asking for --yes (#583)", () => {
+    const projectRoot = createProject();
+    const apiManifest = addResource(projectRoot, "api");
+
+    const withoutYes = runFlisk(projectRoot, ["stack", "bad name", "--resources", "api"]);
+    const withYes = runFlisk(projectRoot, ["stack", "bad name", "--resources", "api", "--yes"]);
+
+    for (const result of [withoutYes, withYes]) {
+      const output = result.stdout + result.stderr;
+      expect(output).toContain('Stack name "bad name" is not valid');
+      expect(output).not.toContain("Confirmation requires a TTY");
+    }
+    expect(withoutYes.status).toBe(withYes.status);
+    expect(withoutYes.status).not.toBe(0);
+    expect(JSON.parse(fs.readFileSync(apiManifest, "utf8")).stack).toBe("");
+  });
+
   it("keeps --list usable without a TTY", () => {
     const projectRoot = createProject();
     addResource(projectRoot, "api");

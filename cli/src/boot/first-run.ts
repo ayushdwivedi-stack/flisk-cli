@@ -18,6 +18,6 @@ export async function runFirstRunMigration(argv: readonly string[]): Promise<num
   console.log(
     `  npx -y @flisk-sh/flisk@latest demo   (no Docker? it runs a small demo as local processes)`,
   );
-  console.log(`  npx -y @flisk-sh/flisk@latest restaurant --project=my-stack`);
+  console.log(`  npx -y @flisk-sh/flisk@latest restaurant --dir=my-stack`);
   return result.ok ? 0 : 1;
 }

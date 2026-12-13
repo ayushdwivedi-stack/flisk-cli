@@ -33,7 +33,7 @@ describe("doctor private registry check without a Verdaccio license", () => {
       "http://localhost:4873",
       false,
     );
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain("Premium license");
     rmSync(projectRoot, { recursive: true, force: true });
@@ -87,14 +87,14 @@ describe("doctor Docker version check", () => {
       throw new Error("docker not found");
     }) as never);
 
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
   });
 
   it("skips when the Docker runtime reports an unknown version", async () => {
     const result = await checkDockerVersions(async () => "unknown");
 
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain('engine "unknown", compose "unknown"');
     expect(result.message).toContain("skipped version check");
@@ -138,7 +138,7 @@ describe("doctor Flisk version pin", () => {
   it("skips when the project sets no minFliskVersion", () => {
     writeProject({});
     const result = checkFliskVersion("1.3.80");
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
   });
 

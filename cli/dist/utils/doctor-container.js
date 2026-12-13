@@ -202,7 +202,7 @@ export async function checkDockerOperatingSystem(exec = execAsync) {
         if (server && server.os === undefined) {
             return {
                 name: "Docker OS",
-                didPass: true,
+                didPass: null,
                 isSkipped: true,
                 message: "Could not read the Docker server OS - skipped OS check",
             };
@@ -213,7 +213,7 @@ export async function checkDockerOperatingSystem(exec = execAsync) {
     catch {
         return {
             name: "Docker OS",
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "Docker OS unavailable - daemon failure reported separately",
         };

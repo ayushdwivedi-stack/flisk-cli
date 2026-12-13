@@ -1007,6 +1007,23 @@ describe("checkNetworkPorts", () => {
   });
 
   describe("publish", () => {
+    it("points imported literal mappings at the publish field and preserves each host port", () => {
+      service("api", {
+        ...byo,
+        extraPorts: [
+          { port: 3000, publish: "8080", protocol: "udp" },
+          { port: 9000, publish: "9000" },
+        ],
+      });
+      const result = checkNetworkPorts(root, undefined, () => "");
+      expect(result.message).toContain('api 0.0.0.0:8080/udp (extraPorts publish "8080" in ');
+      expect(result.message).toContain('api 0.0.0.0:9000/tcp (extraPorts publish "9000" in ');
+      expect(result.message).toContain("service.json");
+      expect(result.fix).toContain('"127.0.0.1:8080"');
+      expect(result.fix).toContain('"127.0.0.1:9000"');
+      expect(result.fix).not.toContain('"bind"');
+    });
+
     const proxy = {
       ...byo,
       extraPorts: [{ port: 80, publish: "${TUBEHAUS_HTTP_BIND:-0.0.0.0:80}" }],

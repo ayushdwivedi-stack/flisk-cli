@@ -132,7 +132,7 @@ describe("checkStarlarkLoadExports", () => {
     writeProjectFile(".flisk/project.json", '{"name":"test"}');
     const result = checkStarlarkLoadExports();
     expect(result.isSkipped).toBe(true);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.message).toBe("No generated Tiltfile to check");
   });
 

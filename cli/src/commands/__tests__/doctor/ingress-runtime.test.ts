@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
+import { SHARED_DOCKER_PS } from "../../../utils/host-command-cache.js";
 import {
   checkHostPorts,
   checkIngressPorts,
@@ -121,7 +122,7 @@ describe("doctor ingress + tilt runtime checks", () => {
   it("calls docker ps once when the ingress-ports and host-ports checks run together", async () => {
     stubLinuxProcess();
 
-    const dockerPsCommand = "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}'";
+    const dockerPsCommand = SHARED_DOCKER_PS.shellCommand;
     const calls: string[] = [];
     const countingExec = ((command: string) => {
       calls.push(command);
@@ -240,7 +241,7 @@ describe("doctor ingress + tilt runtime checks", () => {
       throw new Error("tilt not running");
     }) as never);
     expect(result.isSkipped).toBe(true);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
   });
 
   it("summarizes ConnectionRefused package manifest errors from build logs", () => {

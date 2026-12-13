@@ -62,10 +62,10 @@ export function buildKit(resource: DiscoveredResource, dist: DistributionFile | 
   const version = app.version?.trim() || "0.1.0";
   const owner = dist?.owner?.trim() || "REPLACE-ME";
   const githubOwner = dist?.githubOwner?.trim() || "REPLACE-ME";
-  const { tools, prompts } = hasPlugin
-    ? readToolsAndPrompts(resource.path)
-    : { tools: [] as string[], prompts: [] as string[] };
   const warnings: string[] = [];
+  const { tools, prompts } = hasPlugin
+    ? readToolsAndPrompts(resource.path, warnings)
+    : { tools: [] as string[], prompts: [] as string[] };
 
   if (!tagline)
     warnings.push(`No tagline: add "tagline" for ${resource.name} in ${DISTRIBUTION_FILE}.`);

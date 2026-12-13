@@ -107,7 +107,7 @@ describe("doctor environment contract", () => {
       const result = await checkBun(async () => {
         throw new Error("Bun should not be checked");
       });
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
     } finally {
       process.chdir(originalCwd);
@@ -416,12 +416,12 @@ describe("doctor environment contract", () => {
     expect(results[0].didPass).toBe(false);
 
     expect(results[1].name).toBe("Docker Compose");
-    expect(results[1].didPass).toBe(true);
+    expect(results[1].didPass).toBe(null);
     expect(results[1].isSkipped).toBe(true);
     expect(results[1].message).toContain("Docker not running - skipped Docker Compose check");
 
     expect(results[2].name).toBe("Docker OS");
-    expect(results[2].didPass).toBe(true);
+    expect(results[2].didPass).toBe(null);
     expect(results[2].isSkipped).toBe(true);
     expect(results[2].message).toContain("Docker not running - skipped Docker OS check");
 
@@ -436,7 +436,7 @@ describe("doctor environment contract", () => {
         { name: "C1", didPass: true, message: "ok" },
         { name: "C2", didPass: true, message: "ok" },
         { name: "C3", didPass: false, message: "fail" },
-        { name: "C4", didPass: true, isSkipped: true, message: "skip" },
+        { name: "C4", didPass: null, isSkipped: true, message: "skip" },
       ]),
     ).toBe("2 passed, 1 failed, 1 skipped");
 
@@ -445,7 +445,7 @@ describe("doctor environment contract", () => {
         { name: "C1", didPass: true, message: "ok" },
         { name: "C2", didPass: true, isWarning: true, message: "warn" },
         { name: "C3", didPass: false, message: "fail" },
-        { name: "C4", didPass: true, isSkipped: true, message: "skip" },
+        { name: "C4", didPass: null, isSkipped: true, message: "skip" },
       ]),
     ).toBe("1 passed, 1 warned, 1 failed, 1 skipped");
 

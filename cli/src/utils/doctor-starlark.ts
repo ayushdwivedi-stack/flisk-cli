@@ -127,7 +127,7 @@ export function checkStarlarkLoadExports(): CheckResult {
   if (!existsSync(entryFile)) {
     return {
       name: "Starlark Load Exports",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "No generated Tiltfile to check",
     };

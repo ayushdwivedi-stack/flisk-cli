@@ -7,17 +7,24 @@ import type { DiscoveredResource } from "../types/index.js";
 import { probeHostPort } from "../utils/doctor-runtime.js";
 import { FliskError } from "../utils/errors.js";
 import { showDetail, showStep } from "../utils/formatting.js";
-import { getHostPortPlan } from "../utils/host-port-config.js";
+import {
+  getHostPortPlan,
+  readSavedTiltPort,
+  resolveRuntimeTiltPort,
+} from "../utils/host-port-config.js";
 import { JsonCommandError, runJsonCommand } from "../utils/json-command.js";
 import { isProcessAlive, readNativeRunState } from "../utils/native-runtime.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { addProjectOption } from "../utils/project-resolution.js";
 import { resolveServicePath, resolveSubdomainBases } from "../utils/service-urls.js";
 import { discoverResourcesWithProblems } from "../utils/services.js";
 import { readProjectName } from "../utils/shared-infra.js";
 import { startSpinner } from "../utils/spinner.js";
 import { buildServicePorts } from "../utils/status-ports.js";
 import { suggestClosest } from "../utils/suggestions.js";
+import { getTiltPollingPort } from "../utils/tilt-startup.js";
+import { tiltGetUiResources } from "../utils/up-readiness/format.js";
 import { openUrl } from "../utils/url-actions.js";
 
 export interface FrontendTarget {
@@ -25,12 +32,99 @@ export interface FrontendTarget {
   url: string;
 }
 
-/** Keep the container startup grace period; native projects wait only while their supervisor is alive. */
-async function shouldWaitForFrontend(projectRoot: string): Promise<boolean> {
+export type FrontendRunStatus = "running" | "not-running" | "not-in-run";
+
+export interface FrontendRunInspection {
+  status: FrontendRunStatus;
+  /** Targets that are part of the running stack, or all targets when no stack is running yet. */
+  activeTargets: FrontendTarget[];
+}
+
+interface TiltUiResourceItem {
+  metadata?: { name?: string };
+  status?: { disableStatus?: { state?: string } };
+}
+
+/** Raw `tilt get uiresources -o json` output on the project's Tilt port, or null when no Tilt answers. */
+async function readTiltUiResources(projectRoot: string): Promise<string | null> {
+  const port =
+    resolveRuntimeTiltPort(projectRoot, { envPort: process.env.TILT_PORT }) ??
+    getTiltPollingPort(process.env.TILT_PORT);
+  return tiltGetUiResources(port);
+}
+
+/** True when a Tilt answers on its UI port, the same question `flisk status` asks before it reads services. */
+async function isTiltAnswering(projectRoot: string): Promise<boolean> {
+  return (await readTiltUiResources(projectRoot)) !== null;
+}
+
+/** Names of resources Tilt explicitly marked Disabled (excluded by `--only` or focus mode). */
+function disabledTiltResourceNames(jsonText: string): Set<string> {
+  const disabled = new Set<string>();
+  try {
+    const parsed = JSON.parse(jsonText) as { items?: TiltUiResourceItem[] };
+    for (const item of parsed.items ?? []) {
+      const name = item.metadata?.name;
+      if (name && item.status?.disableStatus?.state === "Disabled") {
+        disabled.add(name);
+      }
+    }
+  } catch {
+    // Unparseable Tilt output is inconclusive, so keep waiting as before.
+  }
+  return disabled;
+}
+
+/**
+ * Inspects whether the running stack includes any of `targets`.
+ *
+ * - `"running"`: a stack is running (or starting up) and at least one target is part of it.
+ * - `"not-in-run"`: a stack is running, but none of `targets` is included (for example after `flisk up --only <other>`).
+ * - `"not-running"`: no stack is running for this project.
+ */
+export async function inspectFrontendRun(
+  projectRoot: string,
+  targets: readonly FrontendTarget[],
+): Promise<FrontendRunInspection> {
   const { resources } = discoverResourcesWithProblems(projectRoot);
-  if (!isNativeProject(resources)) return true;
+  if (!isNativeProject(resources)) {
+    const tiltJson = await readTiltUiResources(projectRoot);
+    if (tiltJson !== null) {
+      const disabled = disabledTiltResourceNames(tiltJson);
+      const activeTargets = targets.filter((target) => !disabled.has(target.name));
+      if (targets.length > 0 && activeTargets.length === 0) {
+        return { status: "not-in-run", activeTargets: [] };
+      }
+      return { status: "running", activeTargets };
+    }
+    if (readSavedTiltPort(projectRoot) !== null) {
+      return { status: "running", activeTargets: [...targets] };
+    }
+    return { status: "not-running", activeTargets: [...targets] };
+  }
   const state = readNativeRunState(projectRoot);
-  return state !== null && isProcessAlive(state.pid);
+  if (state === null || !isProcessAlive(state.pid)) {
+    return { status: "not-running", activeTargets: [...targets] };
+  }
+  const activeTargets = targets.filter((target) => Object.hasOwn(state.services, target.name));
+  if (targets.length > 0 && activeTargets.length === 0) {
+    return { status: "not-in-run", activeTargets: [] };
+  }
+  return { status: "running", activeTargets };
+}
+
+/**
+ * Container projects wait out the startup grace period once `flisk up` has started Tilt, which it
+ * records in the saved host-port plan, or while a Tilt answers with at least one target enabled.
+ * Native projects wait only while their supervisor is alive and at least one target is in the run.
+ * Without either, nothing is coming up to wait for.
+ */
+export async function shouldWaitForFrontend(
+  projectRoot: string,
+  targets?: readonly FrontendTarget[],
+): Promise<boolean> {
+  const effectiveTargets = targets ?? (await listFrontendTargets(projectRoot));
+  return (await inspectFrontendRun(projectRoot, effectiveTargets)).status === "running";
 }
 
 /** The frontends of the current project, with the URL each one is published under. */
@@ -146,6 +240,49 @@ function findNamedResourceProblem(options: {
   });
 }
 
+/**
+ * In a native run, a named frontend whose recorded process has exited is stopped, even though the run
+ * still lists it. Waiting for it would only end in "No frontend answered yet", which blames the wrong thing.
+ */
+export function explainFrontendStopped(
+  projectRoot: string,
+  selected: readonly FrontendTarget[],
+): NamedResourceProblem | null {
+  const first = selected[0];
+  if (selected.length !== 1 || !first) return null;
+  const state = readNativeRunState(projectRoot);
+  const recorded = state?.services[first.name];
+  if (!recorded || recorded.job || recorded.pid === undefined || isProcessAlive(recorded.pid)) {
+    return null;
+  }
+  return {
+    message: `${first.name} is stopped.`,
+    suggestions: [`Start it with \`flisk restart ${first.name}\` (or \`flisk up\`) and try again.`],
+  };
+}
+
+/** Explains why `flisk open` is failing immediately when the target frontend is excluded from the active run. */
+export function explainFrontendNotInRun(selected: readonly FrontendTarget[]): NamedResourceProblem {
+  const first = selected[0];
+  if (selected.length === 1 && first) {
+    return {
+      message: `${first.name} is not part of the running stack.`,
+      suggestions: [
+        `Restart the stack with \`flisk up --force\` to include ${first.name}`,
+        `Or run \`flisk up --force --only ${first.name}\` to start only ${first.name}`,
+      ],
+    };
+  }
+  const names = selected.map((target) => target.name);
+  return {
+    message: `None of the frontends (${names.join(", ")}) are part of the running stack.`,
+    suggestions: [
+      "Restart the stack with `flisk up --force` to start all services",
+      ...(first ? [`Or run \`flisk up --force --only ${first.name}\` to start one frontend`] : []),
+    ],
+  };
+}
+
 /** True when the URL answers. A booting frontend needs a moment, so this is asked more than once. */
 export async function isFrontendReady(url: string, timeoutMs = 2000): Promise<boolean> {
   try {
@@ -218,18 +355,31 @@ export async function openFirstFrontend(
     return null;
   }
   if (targets.length === 0) {
-    report(chalk.yellow("This project has no frontend service to open."));
-    report(chalk.gray("Start the stack with `flisk up` and add a frontend with `flisk resource`."));
+    new FliskError("This project has no frontend service to open.", [
+      "Add a frontend with `flisk resource`, then start the stack with `flisk up`.",
+    ]).display();
     return null;
   }
 
   const selected = selectFrontends(targets, options.resource);
+  const runState = await inspectFrontendRun(projectRoot, selected);
+  if (runState.status === "not-in-run") {
+    const problem = explainFrontendNotInRun(selected);
+    new FliskError(problem.message, problem.suggestions).display();
+    return null;
+  }
+  const shouldWait = runState.status === "running";
+  const activeTargets = runState.activeTargets;
+  const stoppedProblem = shouldWait ? explainFrontendStopped(projectRoot, selected) : null;
+  if (stoppedProblem) {
+    new FliskError(stoppedProblem.message, stoppedProblem.suggestions).display();
+    return null;
+  }
 
   if (options.isPrintOnly) {
-    const shouldWait = await shouldWaitForFrontend(projectRoot);
-    const first = await pickReadyFrontend(selected, shouldWait ? 120000 : 0);
+    const first = await pickReadyFrontend(activeTargets, shouldWait ? 120000 : 0);
     if (!first) {
-      const target = selected[0];
+      const target = activeTargets[0];
       console.error(
         shouldWait
           ? "No frontend answered yet. Start the stack with `flisk up` and try again."
@@ -249,13 +399,12 @@ export async function openFirstFrontend(
       ? `Opening the first frontend of ${projectName ?? "this project"}`
       : `Opening ${options.resource} of ${projectName ?? "this project"}`,
   );
-  for (const target of selected) {
+  for (const target of activeTargets) {
     console.log(chalk.gray(`  - ${target.name}: ${target.url}`));
   }
 
-  const shouldWait = await shouldWaitForFrontend(projectRoot);
   const spinner = startSpinner("Waiting for the frontend to answer...");
-  const first = await pickReadyFrontend(selected, shouldWait ? 120000 : 0, (elapsed) => {
+  const first = await pickReadyFrontend(activeTargets, shouldWait ? 120000 : 0, (elapsed) => {
     spinner.text = `Waiting for the frontend to answer... ${Math.round(elapsed / 1000)}s`;
   });
 
@@ -264,12 +413,26 @@ export async function openFirstFrontend(
     const { resources } = discoverResourcesWithProblems(projectRoot);
     // Local-process projects never use Docker ingress: skip port-80 / Docker advice (#3715).
     if (isNativeProject(resources) || !shouldWait) {
-      for (const target of selected) {
+      if (!isNativeProject(resources)) {
+        // Nothing has started Tilt, so there is no stack to wait for or to blame for the port.
+        console.log(chalk.yellow("Nothing is running. Start the stack with `flisk up`."));
+      }
+      for (const target of activeTargets) {
         console.log(
           chalk.yellow(
             `No frontend is answering at ${target.url}. Start the stack with \`flisk up\`.`,
           ),
         );
+      }
+      return null;
+    }
+    // Docker advice only makes sense once Tilt has answered: without it, nothing has been started to publish a port.
+    if (!(await isTiltAnswering(projectRoot))) {
+      console.log(chalk.yellow("Tilt is not answering, so the stack is not running yet."));
+      console.log(chalk.gray("  - Start the stack in another terminal: flisk up"));
+      console.log(chalk.gray("  - Then run this again: flisk open"));
+      for (const target of activeTargets) {
+        console.log(chalk.gray(`  - ${target.name}: ${target.url}`));
       }
       return null;
     }
@@ -300,7 +463,7 @@ export async function openFirstFrontend(
       console.log(chalk.gray("  - Start the stack in another terminal: flisk up"));
       console.log(chalk.gray("  - Then run this again: flisk open"));
     }
-    for (const target of selected) {
+    for (const target of activeTargets) {
       console.log(chalk.gray(`  - ${target.name}: ${target.url}`));
     }
     return null;
@@ -317,7 +480,7 @@ export async function openFirstFrontend(
   return first.url;
 }
 
-export const openCommand = new Command("open")
+export const openCommand = addProjectOption(new Command("open"), "open")
   .description("Open the first ready frontend in your browser, or the frontend you name")
   .argument("[resource]", "Frontend to open; defaults to the first ready one")
   .option("--print", "Print the frontend URL without opening a browser")
@@ -350,14 +513,28 @@ export const openCommand = new Command("open")
           throw new JsonCommandError(
             "NO_FRONTEND",
             "This project has no frontend service to open.",
-            ["Start the stack with `flisk up` and add a frontend with `flisk resource`."],
+            ["Add a frontend with `flisk resource`, then start the stack with `flisk up`."],
           );
         }
         const selected = selectFrontends(targets, resource);
-        const shouldWait = await shouldWaitForFrontend(projectRoot);
-        const first = await pickReadyFrontend(selected, shouldWait ? 120000 : 0);
+        const runState = await inspectFrontendRun(projectRoot, selected);
+        if (runState.status === "not-in-run") {
+          const problem = explainFrontendNotInRun(selected);
+          throw new JsonCommandError("FRONTEND_NOT_READY", problem.message, problem.suggestions);
+        }
+        const shouldWait = runState.status === "running";
+        const activeTargets = runState.activeTargets;
+        const stoppedProblem = shouldWait ? explainFrontendStopped(projectRoot, selected) : null;
+        if (stoppedProblem) {
+          throw new JsonCommandError(
+            "FRONTEND_NOT_READY",
+            stoppedProblem.message,
+            stoppedProblem.suggestions,
+          );
+        }
+        const first = await pickReadyFrontend(activeTargets, shouldWait ? 120000 : 0);
         if (!first) {
-          const target = selected[0];
+          const target = activeTargets[0];
           throw new JsonCommandError(
             "FRONTEND_NOT_READY",
             shouldWait

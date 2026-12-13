@@ -43,7 +43,7 @@ describe("runFirstRunMigration", () => {
     expect(output).toContain("machine checks");
     expect(output).toContain("Commands: flisk doctor | flisk project --yes | flisk --help");
     expect(output).toContain("@flisk-sh/flisk@latest demo");
-    expect(output).toContain("restaurant --project=my-stack");
+    expect(output).toContain("restaurant --dir=my-stack");
   });
 
   it("exits 1 when the machine checks fail, after printing them", async () => {

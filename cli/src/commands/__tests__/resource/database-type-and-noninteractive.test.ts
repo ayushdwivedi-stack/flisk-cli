@@ -156,8 +156,14 @@ describe("resource command non-interactive mode", () => {
       const output = result.stdout + result.stderr;
 
       expect(result.status).toBe(1);
-      expect(output).toContain("No service.json in packages/r-sdk");
-      expect(output).toContain('Add one with "appType": "sdk", then run this again to register it');
+      expect(output).toContain("--type sdk registers an existing package");
+      expect(output).toContain("Add a service.json in packages/r-sdk first");
+      expect(output).toContain('an "appType" of "sdk"');
+      const help = runResourceCli(projectRoot, ["--help"]);
+      expect(help.status).toBe(0);
+      expect(help.stdout.replace(/\s+/g, " ")).toContain(
+        "sdk (register an existing package with a service.json)",
+      );
       expect(existsSync(join(projectRoot, "packages", "r-sdk"))).toBe(false);
     } finally {
       rmSync(projectRoot, { recursive: true, force: true });

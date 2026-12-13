@@ -12,7 +12,6 @@
     "cli/src/commands/up.ts",
     "package.json",
     "cli/package.json",
-    "scripts/install-git-hooks.mjs",
     "scripts/rm.mjs",
     "tests/e2e/lib/**",
     "tests/e2e/platforms/windows/**",

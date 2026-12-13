@@ -260,11 +260,21 @@ export interface NativeLogLine {
   run: string | null;
 }
 
+/** The run ids each given service recorded (rotated logs included), numeric order oldest first; no log means []. */
+export function nativeRunIdsByService(
+  projectRoot: string,
+  services: readonly string[],
+): Map<string, string[]> {
+  return new Map(
+    services.map((resource) => [resource, nativeRunIds(nativeLogPath(projectRoot, resource))]),
+  );
+}
+
 /** Resolves `current`, `previous` and an explicit id against one service's run ids. */
 function selectedRunIds(path: string, selector: string | undefined): Set<string> | null {
   if (selector === undefined) return null;
   const ids = nativeRunIds(path);
-  if (selector === "current") return new Set(ids.slice(-1));
+  if (selector === "current") return ids.length > 0 ? new Set(ids.slice(-1)) : null;
   if (selector === "previous") return new Set(ids.slice(-2, -1));
   return new Set([String(Number(selector))]);
 }
@@ -278,7 +288,7 @@ function selectedRunIds(path: string, selector: string | undefined): Set<string>
 export function readNativeLogLines(
   projectRoot: string,
   services: readonly string[],
-  options: { tail: number; sinceMs?: number; now?: number; run?: string },
+  options: { tail: number; sinceMs?: number; now?: number; run?: string; runStartedAt?: number },
 ): NativeLogLine[] {
   const cutoff =
     options.sinceMs === undefined ? null : (options.now ?? Date.now()) - options.sinceMs;
@@ -286,13 +296,15 @@ export function readNativeLogLines(
   for (const resource of services) {
     const path = nativeLogPath(projectRoot, resource);
     const selected = selectedRunIds(path, options.run);
+    // A service waiting on dependencies may only have output from an earlier supervisor.
+    const currentStart = selected === null ? undefined : options.runStartedAt;
+    const from =
+      currentStart === undefined ? cutoff : Math.max(cutoff ?? currentStart, currentStart);
     // With no run selector only the current file is read, as before; a selected previous run may live in the rotated one.
     const entries = options.run === undefined ? readNativeLogEntries(path) : readNativeRunLog(path);
     const kept = entries
       .filter((entry) => selected === null || (entry.run !== null && selected.has(entry.run)))
-      .filter(
-        (entry) => cutoff === null || (entry.time !== null && Date.parse(entry.time) >= cutoff),
-      )
+      .filter((entry) => from === null || (entry.time !== null && Date.parse(entry.time) >= from))
       .slice(-options.tail);
     for (const entry of kept) {
       lines.push({

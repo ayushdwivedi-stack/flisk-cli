@@ -78,7 +78,7 @@ export async function checkColimaDisk(deps = defaultColimaDiskDeps()) {
     if (!report) {
         return {
             name: COLIMA_DISK_CHECK,
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "Docker does not run on a Colima VM, or its disk file could not be read",
         };

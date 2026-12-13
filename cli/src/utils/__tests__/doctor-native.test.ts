@@ -101,7 +101,7 @@ describe("doctor checks for a project of local processes", () => {
   it("skips the health check when nothing runs", async () => {
     expect(await checkNativeServiceHealth(createTempDir(), [service("api")], 500)).toMatchObject({
       name: "Service Health",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
     });
   });

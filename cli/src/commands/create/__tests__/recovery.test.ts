@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,6 +11,7 @@ import {
   localInstallHint,
   nextSteps,
   recoveryMessage,
+  registerLocalWorkspaces,
   whereToOpen,
 } from "../recovery.js";
 
@@ -100,6 +101,29 @@ describe("firstPort", () => {
 });
 
 describe("nextSteps", () => {
+  it("registers both flat workspace packages and recommends one root Bun install", () => {
+    const answers: CreateAnswers = { name: "shop", runtime: "local", extras: [] };
+    writeFileSync(join(dir, "package.json"), '{"workspaces":["services/*/*"]}');
+    for (const service of ["web", "api"]) {
+      mkdirSync(join(dir, service));
+      writeFileSync(join(dir, service, "package.json"), JSON.stringify({ name: service }));
+      writeFileSync(
+        join(dir, service, "service.json"),
+        JSON.stringify({ command: service === "web" ? "npm run dev" : "bun run dev" }),
+      );
+    }
+
+    registerLocalWorkspaces(dir, generatedServices(dir, answers));
+    expect(JSON.parse(readFileSync(join(dir, "package.json"), "utf-8")).workspaces).toEqual([
+      "services/*/*",
+      "web",
+      "api",
+    ]);
+    expect(nextSteps(dir, answers).filter((line) => line.includes("install"))).toEqual([
+      "bun install",
+    ]);
+  });
+
   it("a Docker project is started with flisk up <default-stack> naming the existing stack", () => {
     const answers: CreateAnswers = { name: "shop", runtime: "docker", extras: [] };
     const steps = nextSteps(dir, answers);

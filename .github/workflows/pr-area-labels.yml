@@ -5,8 +5,13 @@ on:
     types: [opened, synchronize, reopened, labeled]
 
 concurrency:
-  group: pr-area-labels-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
+  # A human `labeled` run must never cancel an in-flight labeling run: its
+  # replacement skips the labeler, so matching area labels could stay missing
+  # until another qualifying event. Labeling runs (opened, synchronize,
+  # reopened) share one group and cancel each other; `labeled` runs share a
+  # separate group and cancel each other.
+  group: pr-area-labels-${{ github.event.pull_request.number || github.run_id }}-${{ github.event.action == 'labeled' && 'manual-label' || 'auto-label' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

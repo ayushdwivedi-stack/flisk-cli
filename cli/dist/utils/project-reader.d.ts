@@ -1,9 +1,12 @@
 export declare const DEFAULT_PROJECT_NAME = "flisk-project";
 /**
  * Authoritative reader for `.flisk/project.json`.
- * Returns the parsed JSON object, or undefined if missing, unreadable, or malformed.
+ * By default, missing, unreadable or malformed files return undefined. Read-only reports can
+ * reject an invalid existing manifest without requiring one for an uninitialized project.
  */
-export declare function readProjectJson(projectRoot?: string | null): Record<string, unknown> | undefined;
+export declare function readProjectJson(projectRoot?: string | null, { rejectInvalid }?: {
+    rejectInvalid?: boolean;
+}): Record<string, unknown> | undefined;
 /**
  * Reads the project name for one checkout, lower-cased as Docker Compose names it (#1519).
  *

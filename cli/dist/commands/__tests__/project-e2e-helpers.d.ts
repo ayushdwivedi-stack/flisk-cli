@@ -1,3 +1,4 @@
+import type { ProjectConfig } from "../../types/index.js";
 export declare const repoRoot: string;
 export declare const cliBin: string;
 export declare function runFlisk(args: string[], cwd: string, input?: string): string;
@@ -10,4 +11,6 @@ export declare function runFliskAllowFailure(args: string[], cwd: string): strin
  * generate its own.
  */
 export declare function copyProject(source: string): string;
+/** project.json as the CLI reads it: a trimmed local-runtime file (#119) gets the default blocks. */
+export declare function readFullProjectConfig(projectRoot: string): ProjectConfig;
 export declare function starlarkSection(content: string, name: string): string;

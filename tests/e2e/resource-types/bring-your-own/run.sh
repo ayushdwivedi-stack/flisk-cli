@@ -39,7 +39,7 @@ run_verify() { # <verify script> <case label>
   local cold; cold="$(mktemp)"
   # shellcheck disable=SC2046
   BYO_COLD_START_FILE="$cold" bash "$SUITE_DIR/$script" $(variant_field args)
-  [ ! -s "$cold" ] || timing cold_start "$(cat "$cold")" || true
+  [[ ! -s "$cold" ]] || timing cold_start "$(cat "$cold")" || true
   rm -f "$cold"
 }
 
@@ -90,6 +90,6 @@ BY12() { run_verify verify-byo-no-curl.sh "BY12 bring-your-own image without cur
 # \`all\` runs only this variant's case: every leg of this suite is one variant, not every case in suite.json.
 args=()
 for a in "$@"; do
-  if [ "$a" = all ]; then args+=("$(variant_field case)"); else args+=("$a"); fi
+  if [[ "$a" = all ]]; then args+=("$(variant_field case)"); else args+=("$a"); fi
 done
 e2e_main "${args[@]}"

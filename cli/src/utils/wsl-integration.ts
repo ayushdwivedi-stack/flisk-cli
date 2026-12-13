@@ -29,7 +29,7 @@ export function checkDockerWslIntegration(options: DockerWslIntegrationOptions =
   if (!(options.isWsl ?? isWsl())) {
     return {
       name: DOCKER_WSL_INTEGRATION_CHECK,
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Not running in WSL2 - skipped Docker WSL integration check",
     };

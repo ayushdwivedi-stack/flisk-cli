@@ -3,6 +3,7 @@
 import type { DiscoveredResource, HostPortPlan, ProjectCapabilities } from "../types/index.js";
 import { BRING_YOUR_OWN_TYPE, STANDARD_PORTS } from "./constants.js";
 import { parseHostMapping, publishVariables, substitutePublish } from "./extra-port-publish.js";
+import { isNonHttpNativeContainer } from "./native-container.js";
 import {
   isWebUiBringYourOwn,
   resolveRouteBase,
@@ -163,11 +164,13 @@ export function buildServicePorts(
     // A local process has no ingress route, whatever its type: it listens on localhost at its own port.
     // The running port comes from run.json: a checkout under its own name may hold a free port instead of the declared one.
     const port = typeof options.runtimePort === "number" ? options.runtimePort : containerPort;
+    // A database or cache answers no HTTP, so it gets the same scheme-less `localhost:<port>` the run state records.
+    const scheme = isNonHttpNativeContainer(resource) ? "" : "http://";
     return {
       url: null,
       containerPort: port,
       hostPort: null,
-      directUrl: port ? `http://localhost:${port}` : null,
+      directUrl: port ? `${scheme}localhost:${port}` : null,
       extraPorts: extraPortsOf(resource, lookup),
     };
   }

@@ -13,6 +13,7 @@ import {
   loadUpgradeWithMocks,
   m,
   setupUpgradeCommandTests,
+  stubFetchBinaryAndNpm,
   stubFetchLatestRelease,
 } from "./test-support.js";
 
@@ -72,6 +73,7 @@ describe("upgradeCommand action handler", () => {
 
       const res = await runUpgrade(["--dry-run"]);
       expect(res.status).toBe(0);
+      expect(res.stdout).toContain("Release channel: git (origin)");
       expect(res.stdout).toContain("Updates available:");
       expect(res.stdout).toContain("Action: fetch origin, update from origin/HEAD");
     });
@@ -297,6 +299,7 @@ describe("upgradeCommand action handler", () => {
       const res = await runUpgrade(["--dry-run"]);
 
       expect(res.status).toBe(0);
+      expect(res.stdout).toContain("Release channel: npm (@flisk-sh/flisk)");
       expect(res.stdout).toContain("Upgrade available: 1.3.186 → 1.4.0");
       expect(res.stderr).toBe("");
       expect(fetch).toHaveBeenCalledWith(
@@ -305,6 +308,35 @@ describe("upgradeCommand action handler", () => {
       );
       expect(m.npmViewMock).toHaveBeenCalledOnce();
       expect(m.execSyncMock).not.toHaveBeenCalled();
+    });
+
+    it("reports aheadOfChannel instead of an upgrade when the running version is newer (#275)", async () => {
+      m.getPackageVersionMock.mockReturnValue("1.5.0");
+
+      const res = await runUpgrade(["--dry-run", "--json"]);
+
+      expect(res.status).toBe(0);
+      const { data } = JSON.parse(res.stdout);
+      expect(data).toMatchObject({
+        currentVersion: "1.5.0",
+        latestVersion: "1.4.0",
+        upgradeAvailable: false,
+        aheadOfChannel: true,
+        method: "bun",
+        path: bunBin,
+      });
+    });
+
+    it("says there is nothing to do when the running version is newer than npm latest (#275)", async () => {
+      m.getPackageVersionMock.mockReturnValue("1.5.0");
+
+      const res = await runUpgrade(["--dry-run"]);
+
+      expect(res.status).toBe(0);
+      expect(res.stdout).not.toContain("Upgrade available");
+      expect(res.stdout).toContain(
+        "You are on 1.5.0; the npm channel's latest is 1.4.0 (older). Nothing to do.",
+      );
     });
 
     it("returns a successful JSON envelope without npm on PATH", async () => {
@@ -319,6 +351,7 @@ describe("upgradeCommand action handler", () => {
           currentVersion: "1.3.186",
           latestVersion: "1.4.0",
           upgradeAvailable: true,
+          channel: "npm",
           method: "bun",
           path: bunBin,
           installations: [{ method: "bun", path: bunBin }],
@@ -367,6 +400,7 @@ describe("upgradeCommand action handler", () => {
         currentVersion: "1.3.0",
         latestVersion: "1.4.0",
         upgradeAvailable: true,
+        channel: "npm",
         method: "npm",
         path: npmBin,
         installations: [{ method: "npm", path: npmBin }],
@@ -385,20 +419,25 @@ describe("upgradeCommand action handler", () => {
         currentVersion: "1.4.0",
         latestVersion: "1.4.0",
         upgradeAvailable: false,
+        channel: "npm",
         method: "npm",
         path: npmBin,
         installations: [{ method: "npm", path: npmBin }],
       });
     });
 
-    it("reports binary release versions in --dry-run --json", async () => {
-      const fakeBin = realpathSync(getTmp());
-      const binaryPath = join(fakeBin, "flisk");
+    function setupBinaryInstall(currentVersion: string): string {
+      const binaryPath = join(realpathSync(getTmp()), "flisk");
       writeFileSync(binaryPath, "ELF");
       m.findOnPathMock.mockReturnValue(binaryPath);
       Object.defineProperty(process, "execPath", { value: binaryPath, configurable: true });
       m.execFileSyncMock.mockReturnValue("ELF 64-bit executable");
-      m.getPackageVersionMock.mockReturnValue("1.3.0");
+      m.getPackageVersionMock.mockReturnValue(currentVersion);
+      return binaryPath;
+    }
+
+    it("reports binary release versions in --dry-run --json", async () => {
+      const binaryPath = setupBinaryInstall("1.3.0");
       stubFetchLatestRelease("v1.4.0");
 
       const res = await runUpgrade(["--dry-run", "--json"]);
@@ -407,11 +446,111 @@ describe("upgradeCommand action handler", () => {
         currentVersion: "1.3.0",
         latestVersion: "1.4.0",
         upgradeAvailable: true,
+        channel: "binary",
+        latestBinaryVersion: "1.4.0",
+        latestNpmVersion: null,
         method: "binary",
         path: binaryPath,
         installations: [{ method: "binary", path: binaryPath }],
       });
     });
+
+    it.each([
+      {
+        label: "binary upgrade available while npm is further ahead",
+        currentVersion: "1.4.73",
+        npmVersion: "1.4.78",
+        npmStatus: 200,
+        expectedUpgradeAvailable: true,
+        expectedLatestNpm: "1.4.78",
+      },
+      {
+        label: "already on latest binary while npm is ahead",
+        currentVersion: "1.4.75",
+        npmVersion: "1.4.78",
+        npmStatus: 200,
+        expectedUpgradeAvailable: false,
+        expectedLatestNpm: "1.4.78",
+      },
+      {
+        label: "npm registry unreachable during binary dry-run",
+        currentVersion: "1.4.73",
+        npmVersion: undefined,
+        npmStatus: 503,
+        expectedUpgradeAvailable: true,
+        expectedLatestNpm: null,
+      },
+    ])(
+      "exposes channel, latestBinaryVersion, and latestNpmVersion in --dry-run --json ($label) (#211)",
+      async ({
+        currentVersion,
+        npmVersion,
+        npmStatus,
+        expectedUpgradeAvailable,
+        expectedLatestNpm,
+      }) => {
+        const binaryPath = setupBinaryInstall(currentVersion);
+        stubFetchBinaryAndNpm({ tag: "v1.4.75", npmVersion, npmStatus });
+
+        const res = await runUpgrade(["--dry-run", "--json"]);
+        expect(res.status).toBe(0);
+        expect(res.stderr).toBe("");
+        expectUpgradeJsonEnvelope(JSON.parse(res.stdout), {
+          currentVersion,
+          latestVersion: "1.4.75",
+          upgradeAvailable: expectedUpgradeAvailable,
+          channel: "binary",
+          latestBinaryVersion: "1.4.75",
+          latestNpmVersion: expectedLatestNpm,
+          method: "binary",
+          path: binaryPath,
+          installations: [{ method: "binary", path: binaryPath }],
+        });
+      },
+    );
+
+    it.each([
+      {
+        label: "older binary with newer npm release",
+        currentVersion: "1.4.73",
+        args: ["--dry-run"],
+        mustContain: [
+          "Release channel: binary (flisk-sh/releases)",
+          "Upgrade available: 1.4.73 → 1.4.75",
+          "1.4.78 is published on npm (@flisk-sh/flisk), but has no binary in flisk-sh/releases yet",
+          "Latest binary (flisk-sh/releases): 1.4.75; latest npm (@flisk-sh/flisk): 1.4.78",
+          "Channel: binary (flisk-sh/releases)",
+        ],
+        mustNotContain: ["You are already on the latest version!"],
+      },
+      {
+        label: "already on latest binary while npm is ahead",
+        currentVersion: "1.4.75",
+        args: [],
+        mustContain: [
+          "Release channel: binary (flisk-sh/releases)",
+          "You are on the latest binary release (1.4.75), but 1.4.78 has no binary yet",
+          "Latest binary (flisk-sh/releases): 1.4.75; latest npm (@flisk-sh/flisk): 1.4.78",
+          "npm install -g @flisk-sh/flisk@latest",
+        ],
+        mustNotContain: ["You are already on the latest version!"],
+      },
+    ])(
+      "names the binary channel and warns when source/npm is ahead in text output ($label) (#211)",
+      async ({ currentVersion, args, mustContain, mustNotContain }) => {
+        setupBinaryInstall(currentVersion);
+        stubFetchBinaryAndNpm({ tag: "v1.4.75", npmVersion: "1.4.78" });
+
+        const res = await runUpgrade(args);
+        expect(res.status).toBe(0);
+        for (const snippet of mustContain) {
+          expect(res.stdout).toContain(snippet);
+        }
+        for (const snippet of mustNotContain) {
+          expect(res.stdout).not.toContain(snippet);
+        }
+      },
+    );
 
     it("lists every installation found on PATH when --dry-run --json --all is passed", async () => {
       const npmBin = join(getTmp(), "node_modules", ".bin", "flisk");
@@ -430,6 +569,7 @@ describe("upgradeCommand action handler", () => {
         currentVersion: "1.3.0",
         latestVersion: "1.4.0",
         upgradeAvailable: true,
+        channel: "npm",
         method: "npm",
         path: npmBin,
         installations: [
@@ -488,6 +628,7 @@ describe("upgradeCommand action handler", () => {
       const envelope = JSON.parse(res.stdout);
       expect(envelope.data).toMatchObject({
         method: "git",
+        channel: "git",
         latestVersion: "bbbbbbb",
         upgradeAvailable: true,
       });

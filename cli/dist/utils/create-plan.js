@@ -44,8 +44,8 @@ export function toProjectName(raw) {
  * A name given on the command line is never renamed silently, so a fixable name is spelled out in the hint, not applied.
  */
 export function projectNameError(name) {
-    const fixed = toProjectName(name);
-    const canFix = fixed !== name && isValidProjectName(fixed);
+    const fixed = toProjectName(name.normalize("NFD").replace(/\p{M}/gu, ""));
+    const canFix = fixed !== name && fixed.length >= 3 && isValidProjectName(fixed);
     return {
         message: `"${name}" is not a usable project name. A project name must start with a letter, use only lowercase letters, digits and dashes, and be at most 48 characters, e.g. my-app.`,
         suggestions: [

@@ -77,6 +77,7 @@ Flisk is a local development loop: `flisk up` starts every service on your lapto
    →   flisk resource files --type storage   (S3-compatible storage, MinIO)
    →   flisk resource jobs --type queue   (a queue, NATS)
    →   flisk export render   (write render.yaml when you deploy; it never calls a cloud API)
+   →   flisk export sevalla   (write Sevalla Terraform files; it never applies them or calls a cloud API)
 ```
 
 ## Options

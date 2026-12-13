@@ -273,9 +273,9 @@ EOF
         echo "SOURCE_COMMIT or GITHUB_SHA is required to generate release notes" >&2
         exit 1
       fi
-      source_commit_date="$(gh api "repos/flisk-sh/flisk/commits/${source_commit}" --jq '.commit.committer.date')"
+      source_commit_date="$(gh api "repos/flisk-sh/flisk-cli/commits/${source_commit}" --jq '.commit.committer.date')"
       since="${previous_published_at}"
-      gh api --paginate "repos/flisk-sh/flisk/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100" \
+      gh api --paginate "repos/flisk-sh/flisk-cli/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100" \
         --jq ".[] | select(.merged_at != null and .merged_at >= \"${since}\" and .merged_at <= \"${source_commit_date}\") | [.number, .title, .user.login, .html_url, .merged_at] | @tsv" \
         > "${generated_notes_file}"
       if [[ -s "${generated_notes_file}" ]]; then

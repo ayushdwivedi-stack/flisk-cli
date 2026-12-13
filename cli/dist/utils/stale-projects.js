@@ -3,12 +3,15 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
+import { parseSizeToBytes as parseDockerHumanSize } from "./docker-build-cache.js";
 import { isContainerRunning, parseContainerRows, parseImageRefs, parseNetworkRows, parseVolumeRows, readDockerListings, } from "./docker-listings.js";
 import { FliskError } from "./errors.js";
 import { formatBytes } from "./formatting.js";
 import { countArtifacts, listActiveContainerNames, listProjectArtifacts, removeProjectArtifacts, sharedInfraImageRefs, } from "./project-purge.js";
 import { folderHoldsProject, forgetProject, isRecordStale, readProjectRecords, } from "./project-registry.js";
 const execFilePromise = promisify(execFile);
+/** Docker reports unavailable sizes as `N/A` (sometimes `n/a` or `-`). */
+const UNAVAILABLE_SIZE = /^(n\/?a|-)$/i;
 const defaultRun = async (command, args) => {
     const { stdout } = await execFilePromise(command, args, {
         encoding: "utf-8",
@@ -16,31 +19,109 @@ const defaultRun = async (command, args) => {
     });
     return stdout;
 };
-export function parseSizeToBytes(sizeStr) {
+/**
+ * Picks the size token to parse from a `docker ps` Size field.
+ * When `preferVirtual` is true, uses the `(virtual …)` value when present; otherwise the writable layer.
+ */
+function extractContainerSizeTarget(sizeStr, preferVirtual) {
     if (!sizeStr)
+        return "";
+    if (preferVirtual) {
+        const virtualMatch = /virtual\s+([0-9.]+\s*[A-Za-z]+)/i.exec(sizeStr);
+        if (virtualMatch?.[1])
+            return virtualMatch[1].trim();
+    }
+    return sizeStr.split(/\s*\(/)[0]?.trim() ?? "";
+}
+function parseExtractedSize(target) {
+    if (!target || UNAVAILABLE_SIZE.test(target))
         return 0;
-    const virtualMatch = /virtual\s+([0-9.]+\s*[A-Za-z]+)/i.exec(sizeStr);
-    const target = virtualMatch ? virtualMatch[1] : sizeStr.split(/\s*\(/)[0]?.trim();
-    if (!target)
-        return 0;
-    const match = /^([0-9.]+)\s*([A-Za-z]+)$/.exec(target);
-    if (!match)
-        return 0;
-    const num = parseFloat(match[1]);
-    if (Number.isNaN(num))
-        return 0;
-    const unit = match[2].toLowerCase();
-    if (unit === "b")
-        return num;
-    if (unit === "kb" || unit === "k" || unit === "kib")
-        return num * 1024;
-    if (unit === "mb" || unit === "m" || unit === "mib")
-        return num * 1024 * 1024;
-    if (unit === "gb" || unit === "g" || unit === "gib")
-        return num * 1024 * 1024 * 1024;
-    if (unit === "tb" || unit === "t" || unit === "tib")
-        return num * 1024 * 1024 * 1024 * 1024;
-    return num;
+    return parseDockerHumanSize(target);
+}
+/** `docker system df -v --format '{{json .}}'`: per-volume and per-image sizes for the stale report (#199). */
+export const SYSTEM_DF_VERBOSE_JSON_ARGS = [
+    "system",
+    "df",
+    "-v",
+    "--format",
+    "{{json .}}",
+];
+/**
+ * Parses Docker human sizes with SI units for MB/GB (via {@link parseDockerHumanSize}).
+ * Prefers the container virtual size when present (writable + image layers).
+ */
+export function parseSizeToBytes(sizeStr) {
+    return parseExtractedSize(extractContainerSizeTarget(sizeStr, true));
+}
+/**
+ * Writable container layer only (the size before `(virtual …)`).
+ * Use when image sizes are already counted separately so layers are not double-counted.
+ */
+export function parseContainerWritableSizeToBytes(sizeStr) {
+    return parseExtractedSize(extractContainerSizeTarget(sizeStr, false));
+}
+/**
+ * Parses a `docker system df -v` volume/image Size field.
+ * Returns `null` when Docker reports the size as unavailable (`N/A`, `-`, or blank).
+ */
+export function parseDfReportedSizeToBytes(sizeStr) {
+    const trimmed = sizeStr.trim();
+    if (!trimmed || UNAVAILABLE_SIZE.test(trimmed))
+        return null;
+    return parseDockerHumanSize(trimmed);
+}
+export function formatEstimatedSize(bytes) {
+    return bytes === null ? "unknown" : formatBytes(bytes);
+}
+/**
+ * Parses `docker system df -v --format '{{json .}}'` into per-volume and per-image byte maps.
+ * Image keys match `repository:tag` as listed by `docker images --format '{{.Repository}}:{{.Tag}}'`.
+ * Map values are `null` when Docker reported an unavailable size for that row.
+ */
+export function parseSystemDfVerboseSizes(output) {
+    const volumeBytes = new Map();
+    const imageBytes = new Map();
+    const trimmed = output.trim();
+    if (!trimmed)
+        return { volumeBytes, imageBytes };
+    let parsed;
+    try {
+        parsed = JSON.parse(trimmed);
+    }
+    catch {
+        return { volumeBytes, imageBytes };
+    }
+    if (!parsed || typeof parsed !== "object")
+        return { volumeBytes, imageBytes };
+    const data = parsed;
+    for (const volume of data.Volumes ?? []) {
+        const name = volume.Name?.trim();
+        if (!name)
+            continue;
+        volumeBytes.set(name, parseDfReportedSizeToBytes(volume.Size ?? ""));
+    }
+    for (const image of data.Images ?? []) {
+        const repository = (image.Repository ?? "").trim();
+        const tag = (image.Tag ?? "").trim();
+        if (!repository || repository === "<none>")
+            continue;
+        const ref = tag && tag !== "<none>" ? `${repository}:${tag}` : repository;
+        imageBytes.set(ref, parseDfReportedSizeToBytes(image.Size ?? ""));
+    }
+    return { volumeBytes, imageBytes };
+}
+/** Sums mapped sizes; `null` if any name is missing from the map or has an unavailable size. */
+function sumKnownSizes(names, sizes) {
+    let total = 0;
+    for (const name of names) {
+        if (!sizes.has(name))
+            return null;
+        const value = sizes.get(name);
+        if (value === null || value === undefined)
+            return null;
+        total += value;
+    }
+    return total;
 }
 export function extractProjectRootFromWorkingDir(workingDir) {
     const norm = workingDir.replace(/\\/g, "/");
@@ -121,7 +202,6 @@ export async function findStaleProjects(options) {
                 volumes: [],
                 networks: [],
                 images: [],
-                totalBytes: 0,
             };
             projectsByName.set(name, p);
         }
@@ -144,7 +224,6 @@ export async function findStaleProjects(options) {
             volumes: found.volumes,
             networks: found.networks,
             images: found.images,
-            totalBytes: 0,
         });
         for (const name of [...found.containers, ...found.volumes, ...found.networks])
             claimed.add(name);
@@ -154,8 +233,16 @@ export async function findStaleProjects(options) {
     const runningContainers = new Set(containerRows
         .filter((row) => isContainerRunning(row.state))
         .map((row) => row.names || row.id || "container"));
+    // Raw `docker ps` Size fields keyed by container name (parsed when summing).
+    const containerSizeByName = new Map();
+    for (const row of containerRows) {
+        const label = row.names || row.id;
+        if (!label || !row.size)
+            continue;
+        containerSizeByName.set(label, row.size.trim());
+    }
     // 1. Containers
-    for (const { id, names, size, composeProject, composeDir, fliskProject, fliskDir, } of containerRows) {
+    for (const { id, names, composeProject, composeDir, fliskProject, fliskDir } of containerRows) {
         const workingDir = fliskDir || composeDir;
         const projectName = fliskProject || composeProject;
         if (!workingDir && !projectName)
@@ -169,9 +256,6 @@ export async function findStaleProjects(options) {
             const containerLabel = names || id || "container";
             if (!entry.containers.includes(containerLabel)) {
                 entry.containers.push(containerLabel);
-            }
-            if (size) {
-                entry.totalBytes += parseSizeToBytes(size.trim());
             }
         }
     }
@@ -223,10 +307,27 @@ export async function findStaleProjects(options) {
     let totalNetworks = 0;
     let totalImages = 0;
     let totalSizeBytes = 0;
+    let sizeUnknown = false;
     const entries = [
         ...recordedEntries.map((entry) => ({ entry, recorded: true })),
         ...[...projectsByName.values()].map((entry) => ({ entry, recorded: false })),
     ].sort((a, b) => a.entry.name.localeCompare(b.entry.name));
+    // Volume and image sizes need `docker system df -v`; skip the call when nothing owns either.
+    const needsDiskSizes = entries.some(({ entry }) => entry.volumes.length > 0 || entry.images.length > 0);
+    let volumeBytes = null;
+    let imageBytes = null;
+    if (needsDiskSizes) {
+        try {
+            const dfOutput = await cachedDocker([...SYSTEM_DF_VERBOSE_JSON_ARGS]);
+            const parsed = parseSystemDfVerboseSizes(dfOutput);
+            volumeBytes = parsed.volumeBytes;
+            imageBytes = parsed.imageBytes;
+        }
+        catch {
+            volumeBytes = null;
+            imageBytes = null;
+        }
+    }
     for (const { entry: p, recorded } of entries) {
         // Unrecorded Compose projects only matter if Docker still holds leftovers; recorded entries whose
         // folders are gone are always stale so `--stale` surfaces them and `--prune` forgets the registry file.
@@ -238,7 +339,53 @@ export async function findStaleProjects(options) {
         totalVolumes += p.volumes.length;
         totalNetworks += p.networks.length;
         totalImages += p.images.length;
-        totalSizeBytes += p.totalBytes;
+        const ownsVolumesOrImages = p.volumes.length > 0 || p.images.length > 0;
+        let estimatedSizeBytes = 0;
+        if (ownsVolumesOrImages && (volumeBytes === null || imageBytes === null)) {
+            // Volumes/images exist but Docker could not report sizes: never claim "0 B" (#199).
+            estimatedSizeBytes = null;
+            sizeUnknown = true;
+        }
+        else {
+            // When images are counted from df, use writable container sizes only — virtual already
+            // includes the image's read-only layers and would double-count.
+            const countingImagesSeparately = Boolean(imageBytes && p.images.length > 0);
+            let bytes = 0;
+            for (const name of p.containers) {
+                const raw = containerSizeByName.get(name);
+                if (!raw)
+                    continue;
+                bytes += countingImagesSeparately
+                    ? parseContainerWritableSizeToBytes(raw)
+                    : parseSizeToBytes(raw);
+            }
+            if (volumeBytes && p.volumes.length > 0) {
+                const volumeTotal = sumKnownSizes(p.volumes, volumeBytes);
+                if (volumeTotal === null) {
+                    estimatedSizeBytes = null;
+                    sizeUnknown = true;
+                }
+                else {
+                    bytes += volumeTotal;
+                }
+            }
+            if (estimatedSizeBytes !== null && imageBytes && p.images.length > 0) {
+                const imageTotal = sumKnownSizes(p.images, imageBytes);
+                if (imageTotal === null) {
+                    estimatedSizeBytes = null;
+                    sizeUnknown = true;
+                }
+                else {
+                    bytes += imageTotal;
+                }
+            }
+            if (estimatedSizeBytes !== null) {
+                estimatedSizeBytes = bytes;
+                if (totalSizeBytes !== null) {
+                    totalSizeBytes += bytes;
+                }
+            }
+        }
         const running = p.containers.some((name) => runningContainers.has(name));
         staleProjects.push({
             name: p.name,
@@ -253,8 +400,8 @@ export async function findStaleProjects(options) {
             volumeCount: p.volumes.length,
             networkCount: p.networks.length,
             imageCount: p.images.length,
-            estimatedSizeBytes: p.totalBytes,
-            estimatedSize: formatBytes(p.totalBytes),
+            estimatedSizeBytes,
+            estimatedSize: formatEstimatedSize(estimatedSizeBytes),
             // Never point a project with running containers at `--prune`: the folder may only have been
             // moved or renamed while the stack is still up (#198). Otherwise `--prune` only deletes Flisk
             // recorded projects, and another Compose project gets its own `docker compose down` command.
@@ -265,7 +412,11 @@ export async function findStaleProjects(options) {
                     : `docker compose -p ${p.name} down`,
         });
     }
+    if (sizeUnknown) {
+        totalSizeBytes = null;
+    }
     return {
+        ...(listings.failed ? { dockerQueryFailed: true } : {}),
         staleProjects,
         totalContainers,
         totalVolumes,
@@ -273,7 +424,7 @@ export async function findStaleProjects(options) {
         totalImages,
         totalProjects: staleProjects.length,
         totalSizeBytes,
-        totalSize: formatBytes(totalSizeBytes),
+        totalSize: formatEstimatedSize(totalSizeBytes),
     };
 }
 /**

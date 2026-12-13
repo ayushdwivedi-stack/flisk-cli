@@ -234,4 +234,48 @@ describe("resource in a local-processes project (#3687)", () => {
       'pip install -e ".[dev]"   # optional: Docker builds the image for you',
     );
   });
+
+  // #114: `flisk up` starts a --local resource outside discovery.paths, so the warning must not say it will not.
+  it("does not warn that a --local resource outside discovery.paths will not start (#114)", async () => {
+    const root = createTempProject(nativeProjectSpec());
+    const result = await runResource(root, [
+      "storefront",
+      "--type",
+      "frontend",
+      "--framework",
+      "react",
+      "--path",
+      "web",
+      "--local",
+      "--stack",
+      "app",
+      "--yes",
+    ]);
+
+    expect(result.status ?? 0).toBe(0);
+    expect(existsSync(join(root, "web", "service.json"))).toBe(true);
+    expect(result.stdout).not.toContain("will not start this resource");
+  });
+
+  // #114: `flisk up` skips `vendor/` unless discovery.paths names it, so a --local resource there must still warn.
+  it("still warns that a --local resource `flisk up` skips will not start (#114)", async () => {
+    const root = createTempProject(nativeProjectSpec());
+    const result = await runResource(root, [
+      "vendored",
+      "--type",
+      "frontend",
+      "--framework",
+      "react",
+      "--path",
+      "vendor/web",
+      "--local",
+      "--stack",
+      "app",
+      "--yes",
+    ]);
+
+    expect(result.status ?? 0).toBe(0);
+    expect(existsSync(join(root, "vendor", "web", "service.json"))).toBe(true);
+    expect(result.stdout).toContain("will not start this resource");
+  });
 });

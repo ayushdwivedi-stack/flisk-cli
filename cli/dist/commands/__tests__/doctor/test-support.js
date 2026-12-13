@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { captureExit } from "../../../test-support/index.js";
+import { captureExit, createTempProject } from "../../../test-support/index.js";
 import { CONTAINER_RUNTIME_CHECK, STANDARD_PORTS } from "../../../utils/constants.js";
 import { checkHostPorts, checkIngressPorts, checkPrivateNpmRegistry, checkTiltResourceHealth, findForeignIngressHolders, HOST_PORT_FIXES, orderTiltFailures, parsePublishedPortHolders, parseTiltResourceFailures, probeContainerRuntimeError, summarizeTiltBuildError, } from "../../../utils/doctor-runtime.js";
 import { checkSharedStackRoutes } from "../../../utils/doctor-wiring.js";
@@ -41,7 +41,7 @@ export const REGISTERED_CONTAINER_CHECK_NAMES = [
         ...Object.values(CONTAINER_CHECK_NAMES_MAP),
     ]),
 ].sort();
-export { afterEach, beforeEach, CONTAINER_RUNTIME_CHECK, cacheExecAsync, captureExit, checkDockerCompose, checkDockerVersions, checkFliskVersion, checkHostPorts, checkIngressPorts, checkPrivateNpmRegistry, checkPublicEnvSecrets, checkSharedStackRoutes, checkStarlarkLoadExports, checkTiltResourceHealth, checkWindowsDockerMode, checkWindowsHostConfiguration, checkWindowsRuntimeTools, createAsyncCommandCache, createHostCommandCache, DOCTOR_FIXES, describe, doctorCommand, existsSync, expect, findForeignIngressHolders, formatDoctorSummary, getDoctorOutcomeMessage, HOST_PORT_FIXES, it, join, mkdirSync, mkdtempSync, NATIVE_WINDOWS_DOCTOR_MESSAGE, noOwner, orderTiltFailures, parsePublishedPortHolders, parseTiltResourceFailures, probeContainerRuntimeError, renderDoctorOutput, requiresContainerRuntime, rmSync, runChecks, STANDARD_PORTS, summarizeTiltBuildError, tmpdir, vi, WSL2_DOCTOR_MESSAGE, writeFileSync, };
+export { afterEach, beforeEach, CONTAINER_RUNTIME_CHECK, cacheExecAsync, captureExit, checkDockerCompose, checkDockerVersions, checkFliskVersion, checkHostPorts, checkIngressPorts, checkPrivateNpmRegistry, checkPublicEnvSecrets, checkSharedStackRoutes, checkStarlarkLoadExports, checkTiltResourceHealth, checkWindowsDockerMode, checkWindowsHostConfiguration, checkWindowsRuntimeTools, createAsyncCommandCache, createHostCommandCache, createTempProject, DOCTOR_FIXES, describe, doctorCommand, existsSync, expect, findForeignIngressHolders, formatDoctorSummary, getDoctorOutcomeMessage, HOST_PORT_FIXES, it, join, mkdirSync, mkdtempSync, NATIVE_WINDOWS_DOCTOR_MESSAGE, noOwner, orderTiltFailures, parsePublishedPortHolders, parseTiltResourceFailures, probeContainerRuntimeError, renderDoctorOutput, requiresContainerRuntime, rmSync, runChecks, STANDARD_PORTS, summarizeTiltBuildError, tmpdir, vi, WSL2_DOCTOR_MESSAGE, writeFileSync, };
 export function stubLinuxProcess() {
     const originalProcess = process;
     vi.stubGlobal("process", new Proxy(originalProcess, {

@@ -4,6 +4,11 @@
 import type { MachineError } from "../types/index.js";
 import { FliskError } from "./errors.js";
 
+/**
+ * Default envelope `schemaVersion` for CLI `--json` commands (`schemaVersion` is per command).
+ * Commands that make a breaking payload change define their own version constant (for example,
+ * `DOCTOR_SCHEMA_VERSION = 2` in `doctor-report.ts`).
+ */
 export const SCHEMA_VERSION = 1 as const;
 
 export interface MachineEnvelope<T> {

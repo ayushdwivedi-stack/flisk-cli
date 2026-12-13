@@ -97,7 +97,7 @@ describe("createDoctorProgress", () => {
       message: "w",
     });
     progress.onCheckStart(b);
-    progress.onCheckFinish(b, { name: "Tilt CLI", didPass: true, isSkipped: true, message: "s" });
+    progress.onCheckFinish(b, { name: "Tilt CLI", didPass: null, isSkipped: true, message: "s" });
     progress.onCheckStart(c);
     progress.onCheckFinish(c); // threw: no result
 

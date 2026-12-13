@@ -22,7 +22,7 @@ app.get('/health/live', async () => ({ status: 'alive', timestamp: Date.now() })
 
 app.get('/health/ready', async (_request, reply) => {
   const dependencies: Record<string, string> = {};
-  let allReady = true;
+  const allReady = true;
 
   // Add dependency checks here (database, cache, etc.)
   // Mark allReady = false if any dependency is unhealthy
@@ -42,8 +42,8 @@ ${portFromEnv("port", "", options.port)}
 // Bind beyond loopback: Traefik reaches the container over the Docker network.
 await app.listen({ port, host: '0.0.0.0' });
 
-console.log('\\n🚀 ${name} running on http://localhost:' + port);
-console.log('📊 Health check: http://localhost:' + port + '/health\\n');
+console.log(\`\\n🚀 ${name} running on http://localhost:\${port}\`);
+console.log(\`📊 Health check: http://localhost:\${port}/health\\n\`);
 `;
 }
 export const fastifyBackendProvider = {

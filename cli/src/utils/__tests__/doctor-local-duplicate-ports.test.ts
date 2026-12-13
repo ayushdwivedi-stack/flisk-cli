@@ -25,6 +25,23 @@ function makeBackend(
   };
 }
 
+function makeImageService(name: string, port: number): DiscoveredResource {
+  return {
+    name,
+    stack: "app",
+    path: `/proj/services/app/${name}`,
+    configPath: `/proj/services/app/${name}/service.json`,
+    config: {
+      appName: name,
+      appType: "bring-your-own",
+      framework: "mysql",
+      image: "mysql:8.4",
+      port,
+      exposeViaProxy: false,
+    } as unknown as DiscoveredResource["config"],
+  };
+}
+
 describe("checkDuplicateResourcePorts local-process vs container severity", () => {
   it("returns a hard error without container wording when two local-process services share a port", () => {
     const result = checkDuplicateResourcePorts("/proj", [
@@ -56,6 +73,46 @@ describe("checkDuplicateResourcePorts local-process vs container severity", () =
     expect(result.didPass).toBe(false);
     expect(result.isWarning).toBe(false);
     expect(result.message).toContain("port 3000: web, admin");
+  });
+
+  it("fails when two image databases share a port in a local-process project (#579)", () => {
+    const result = checkDuplicateResourcePorts("/proj", [
+      makeBackend("web", 3000, "vite", "frontend"),
+      makeImageService("mydb", 3306),
+      makeImageService("mysql", 3306),
+    ]);
+    expect(result.didPass).toBe(false);
+    expect(result.isWarning).toBe(false);
+    expect(result.message).toContain("port 3306: mydb, mysql");
+    expect(result.fix).toContain("distinct");
+  });
+
+  it("fails when a local service and an image container share a host port (#579)", () => {
+    const result = checkDuplicateResourcePorts("/proj", [
+      makeBackend("api", 4000, "bun run dev"),
+      makeImageService("db", 4000),
+    ]);
+    expect(result.didPass).toBe(false);
+    expect(result.isWarning).toBe(false);
+    expect(result.message).toContain("port 4000: api, db");
+  });
+
+  it("still passes duplicate image ports in a container project with no local service", () => {
+    expect(
+      checkDuplicateResourcePorts("/proj", [
+        makeImageService("mydb", 3306),
+        makeImageService("mysql", 3306),
+      ]).didPass,
+    ).toBe(true);
+  });
+
+  it("passes a local-process project whose image container uses a distinct port", () => {
+    expect(
+      checkDuplicateResourcePorts("/proj", [
+        makeBackend("web", 3000, "vite", "frontend"),
+        makeImageService("mydb", 3306),
+      ]).didPass,
+    ).toBe(true);
   });
 
   it("ignores container frontends and a lone local-process frontend beside a container backend", () => {

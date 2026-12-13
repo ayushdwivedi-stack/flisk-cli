@@ -44,6 +44,14 @@ describe("evaluateDisk: warning band (cycle 2)", () => {
     expect(result.fix).toContain(DISK_SAFE_CLEANUP);
   });
 
+  it("names the warning threshold that fired, not the hard limit as if it were the warning", () => {
+    const result = evaluateDisk({ statfs: hostFree(14.2), env: {} });
+    expect(result.level).toBe("warn");
+    expect(result.message).toBe(
+      "14.2 GiB free on this machine: below 15 GiB; image builds fail below 5 GiB",
+    );
+  });
+
   it("is ok at 15 GiB and above", () => {
     const result = evaluateDisk({ statfs: hostFree(15), env: {} });
     expect(result.level).toBe("ok");

@@ -18,6 +18,8 @@ export {
 } from "./doctor/checks/literal-ports.js";
 export { checkMigrationsInApi } from "./doctor/checks/migrations.js";
 export {
+  catchAllBasePathWarning,
+  checkDuplicateBasePaths,
   checkDuplicateResourceNames,
   checkDuplicateResourcePorts,
 } from "./doctor/checks/names.js";

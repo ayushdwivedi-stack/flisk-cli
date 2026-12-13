@@ -35,6 +35,13 @@ describe("Rust backend language module", () => {
     expect(main).toContain("test-app listening on 0.0.0.0:{port}");
   });
 
+  it("writes a cargo-safe package name for a digit-leading resource name", () => {
+    const manifest = generatedFile("1api", "Cargo.toml");
+    expect(manifest).toContain('name = "app-1api"');
+    const main = generatedFile("1api", "src/main.rs");
+    expect(main).toContain('"service": "1api"');
+  });
+
   it("generates no empty files", () => {
     const files = rustBackendProvider.createFiles?.("test-app") ?? [];
     expect(files.length).toBeGreaterThan(0);

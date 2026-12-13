@@ -1,7 +1,10 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createTempDir } from "../../../test-support/index.js";
 import type { NativeServicePlan } from "../plan.js";
@@ -148,6 +151,34 @@ describe("probeServiceReady", () => {
 });
 
 describe("waitForServiceReady", () => {
+  it("reports unsuccessful HTTP responses without marking the service ready", async () => {
+    const server = createHttpServer((_request, response) => {
+      response.writeHead(500).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const { port } = server.address() as { port: number };
+    const plan = basePlan({ healthUrl: `http://localhost:${port}/health` });
+    let lastFailedStatus: number | undefined;
+    try {
+      expect(
+        await waitForServiceReady(plan, {
+          isAlive: () => true,
+          timeoutMs: 250,
+          intervalMs: 25,
+          onFailedStatus: (status) => {
+            lastFailedStatus = status;
+          },
+        }),
+      ).toBe(false);
+      expect(lastFailedStatus).toBe(500);
+      expect(startFailureReason(plan, false, null, 1_000, lastFailedStatus)).toBe(
+        `not ready after 1s (http://localhost:${port}/health returned HTTP 500)`,
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it("is ready once the port listens", async () => {
     const port = await freePort();
     const plan = basePlan({ port });
@@ -199,6 +230,32 @@ describe("reason helpers", () => {
     expect(missingProgramNote(plan)).toBe(": api runs nope-xyz, which is not installed");
     // A command whose first word is an expansion names no single program, so the clause stays empty.
     expect(missingProgramNote(basePlan({ command: "$SERVICE_CMD serve" }))).toBe("");
+  });
+
+  it("does not blame an installed program for exit 127 when a tool it started is missing", () => {
+    const plan = basePlan({ command: "bun run dev" });
+    const installed = (program: string) => program === "bun";
+    expect(missingProgramReason(plan, 127, installed)).toBe(
+      "a command it runs was not found; see its output above",
+    );
+    expect(missingProgramNote(plan, installed)).toBe(
+      ": api ran bun, and a command it runs was not found; see its output above",
+    );
+    // A program that is not on PATH is still reported as missing.
+    expect(missingProgramReason(plan, 127, () => false)).toBe("runs bun, which is not installed");
+  });
+
+  it("does not blame an installed program for exit 127 when a tool it started is missing (service PATH)", () => {
+    const withBun = createTempDir();
+    writeFileSync(join(withBun, "bun"), "");
+    const withoutBun = createTempDir();
+    // The service's own PATH decides, not this process's: it has bun, the service's PATH does not.
+    expect(
+      missingProgramReason(basePlan({ command: "bun run dev", env: { PATH: withBun } }), 127),
+    ).toBe("a command it runs was not found; see its output above");
+    expect(
+      missingProgramReason(basePlan({ command: "bun run dev", env: { PATH: withoutBun } }), 127),
+    ).toBe("runs bun, which is not installed");
   });
 
   it("builds the first-start failure reason", () => {

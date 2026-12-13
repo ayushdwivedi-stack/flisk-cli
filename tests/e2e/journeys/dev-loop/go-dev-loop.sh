@@ -46,9 +46,9 @@ printf '\nFLISK_HTTP_PORT=%s\nFLISK_HTTPS_PORT=%s\nFLISK_POSTGRES_PORT=%s\n' \
   "$http_port" "$((32000 + RANDOM % 2000))" "$((34000 + RANDOM % 2000))" >> .env
 flisk resource api --type backend --language go --stack "$proj" --yes >/dev/null
 svc="services/$proj/api"
-if [ -n "${GO_SERVICE_DIR:-}" ]; then
+if [[ -n "${GO_SERVICE_DIR:-}" ]]; then
   cp "$GO_SERVICE_DIR"/go.mod "$GO_SERVICE_DIR"/main.go "$svc/"
-  [ -f "$GO_SERVICE_DIR/go.sum" ] && cp "$GO_SERVICE_DIR/go.sum" "$svc/"
+  [[ -f "$GO_SERVICE_DIR/go.sum" ]] && cp "$GO_SERVICE_DIR/go.sum" "$svc/"
   rm -f "$svc/main_test.go"
 fi
 python3 - "$svc/service.json" <<'PY'
@@ -69,10 +69,10 @@ host="api.$proj.localhost"
 status=000
 for _ in $(seq 1 "${VERIFY_WAIT_SECONDS:-900}"); do
   status="$(curl -s -o /dev/null -m 3 -w '%{http_code}' -H "Host: $host" "http://127.0.0.1:$http_port$health" || true)"
-  [ "$status" = "200" ] && break
+  [[ "$status" = "200" ]] && break
   sleep 1
 done
-if [ "$status" != "200" ]; then
+if [[ "$status" != "200" ]]; then
   echo "FAIL: GET $health -> $status after ${VERIFY_WAIT_SECONDS:-900}s" >&2
   tail -30 "$work/up.log" >&2 || true
   exit 1

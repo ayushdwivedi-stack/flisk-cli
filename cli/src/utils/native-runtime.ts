@@ -56,6 +56,7 @@ export {
   type NativeRunState,
   nativeControlDir,
   nativeLogPath,
+  nativeRunIdsByService,
   nativeRunStatePath,
   nativeRuntimePorts,
   nativeRuntimeUrls,

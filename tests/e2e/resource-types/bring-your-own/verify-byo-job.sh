@@ -15,7 +15,7 @@ set -euo pipefail
 name="${1:?usage: verify-byo-job.sh <name>}"
 root="$(cd "$(dirname "$0")/../../../.." && pwd)"
 src="$root/examples/byo-jobs/$name"
-[ -d "$src" ] || { echo "no such example: $src" >&2; exit 2; }
+[[ -d "$src" ]] || { echo "no such example: $src" >&2; exit 2; }
 
 proj="job${name//[^a-z0-9]/}$$"
 work="$(mktemp -d)/$proj"
@@ -65,7 +65,7 @@ for _ in $(seq 1 "$until_exit"); do
   sleep 1
 done
 # A job serves no route: its cold start for stacklytics is `flisk up` started -> the job container has exited.
-[ -z "${BYO_COLD_START_FILE:-}" ] || case "$state" in exited*) echo $(( $(node -p 'Date.now()') - up_t0 )) >"$BYO_COLD_START_FILE" ;; esac
+[[ -z "${BYO_COLD_START_FILE:-}" ]] || case "$state" in exited*) echo $(( $(node -p 'Date.now()') - up_t0 )) >"$BYO_COLD_START_FILE" ;; esac
 sleep 8   # a restart-looping container would show a higher count by now
 state="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} {{.HostConfig.RestartPolicy.Name}}' "$container" 2>/dev/null || echo missing)"
 echo "container: $state"
@@ -79,7 +79,7 @@ fi
 pw="$(grep -E '^DB_PASSWORD=' .env | head -1 | cut -d= -f2-)"
 got="$(docker exec -e PGPASSWORD="$pw" "${proj}_postgres" psql -U "$proj" -d "${proj}_app" -tA -c "$(cat "$src/verify.sql")" 2>&1 || true)"
 want="$(cat "$src/verify.expect")"
-if [ "$got" = "$want" ]; then
+if [[ "$got" = "$want" ]]; then
   echo "PASS $name: job exited 0 with 0 restarts, and verify.sql -> $got"
 else
   echo "FAIL $name: verify.sql returned '$got', wanted '$want'" >&2

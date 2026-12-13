@@ -300,7 +300,7 @@ describe("doctor-runtime utilities", () => {
       expect(exec).not.toHaveBeenCalled();
       expect(result).toMatchObject({
         name: "Tilt Resources",
-        didPass: true,
+        didPass: null,
         isSkipped: true,
         message: "a Tilt for /work/other is running on 10350; this project is not running",
       });
@@ -343,7 +343,7 @@ describe("doctor-runtime utilities", () => {
         projectRoot: null,
       });
 
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
       expect(result.message).toBe("Could not parse Tilt resource status - skipped");
     });
@@ -353,7 +353,7 @@ describe("doctor-runtime utilities", () => {
         projectRoot: null,
       });
 
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
       expect(result.message).toBe("No Tilt UIResources found");
     });
@@ -658,14 +658,14 @@ describe("doctor-runtime utilities", () => {
   describe("checkPrivateNpmRegistry", () => {
     it("skips when Verdaccio is not licensed and not referenced in npmrc", () => {
       const result = checkPrivateNpmRegistry(undefined, "/nonexistent", undefined, false);
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
       expect(result.message).toContain("needs a Premium license");
     });
 
     it("skips when Verdaccio is not expected for the project", () => {
       const result = checkPrivateNpmRegistry(undefined, "/nonexistent");
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
       expect(result.message).toContain("not enabled for this project");
     });
@@ -681,7 +681,7 @@ describe("doctor-runtime utilities", () => {
         "myproject",
         [80, 443],
       );
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
       expect(result.message).toContain("Docker not available");
     });
@@ -1023,7 +1023,7 @@ describe("doctor-runtime utilities", () => {
       try {
         const result = checkHealthRoutes(tmpDir);
         expect(result.name).toBe("Health Routes");
-        expect(result.didPass).toBe(true);
+        expect(result.didPass).toBe(null);
         expect(result.isSkipped).toBe(true);
       } finally {
         rmSync(tmpDir, { recursive: true, force: true });
@@ -1035,7 +1035,7 @@ describe("doctor-runtime utilities", () => {
     it("handles empty, passing and failing smoke check results", () => {
       const skipped = summarizeSmokeResults([]);
       expect(skipped.isSkipped).toBe(true);
-      expect(skipped.didPass).toBe(true);
+      expect(skipped.didPass).toBe(null);
 
       const passed = summarizeSmokeResults([{ name: "orders-api", ok: true }]);
       expect(passed.didPass).toBe(true);
@@ -1060,7 +1060,7 @@ describe("doctor-runtime utilities", () => {
           ok: false,
         },
       ]);
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
       expect(result.message).toContain("No services responded");
     });
@@ -1113,7 +1113,7 @@ describe("doctor-runtime utilities", () => {
           ok: false,
         },
       ]);
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
     });
 

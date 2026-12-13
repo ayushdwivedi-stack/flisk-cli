@@ -107,7 +107,7 @@ describe("flisk stacks with one stack", () => {
   it("returns a USAGE machine error envelope for excess positional arguments with --json", () => {
     const result = runFlisk(["stacks", "app", "web", "--json"], { cwd: project() });
     expect(result.status).toBe(2);
-    expect(result.stderr).toBe("");
+    expect(result.stderr).toContain("Too many arguments");
     const envelope = parseEnvelope(result.stdout);
     expect(envelope.data).toBeNull();
     expect(envelope.errors[0].code).toBe("USAGE");

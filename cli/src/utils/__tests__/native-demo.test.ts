@@ -16,7 +16,7 @@ import {
   nativeDemoManifests,
   nativeDemoReason,
   pickDemoPorts,
-  runningNativeDemoUrl,
+  runningNativeDemoUrls,
   startNativeDemo,
   writeNativeDemo,
 } from "../native-demo.js";
@@ -157,7 +157,7 @@ describe("demo files", () => {
   });
 });
 
-describe("runningNativeDemoUrl", () => {
+describe("runningNativeDemoUrls", () => {
   function writeState(dir: string, pid: number, web: Record<string, unknown>) {
     const path = nativeRunStatePath(dir);
     mkdirSync(dirname(path), { recursive: true });
@@ -167,13 +167,13 @@ describe("runningNativeDemoUrl", () => {
   it("returns the website URL of a live run", () => {
     const dir = tempDir();
     writeState(dir, process.pid, { url: "http://localhost:3005", port: 3005 });
-    expect(runningNativeDemoUrl(dir)).toBe("http://localhost:3005");
+    expect(runningNativeDemoUrls(dir)).toEqual({ web: "http://localhost:3005" });
   });
 
   it("ignores a run whose supervisor is gone", () => {
     const dir = tempDir();
     writeState(dir, 2_147_483_646, { port: 3005 });
-    expect(runningNativeDemoUrl(dir)).toBeNull();
+    expect(runningNativeDemoUrls(dir)).toBeNull();
   });
 });
 

@@ -4,7 +4,7 @@ import { accessSync, constants, existsSync, readFileSync, statSync } from "node:
 import path from "node:path";
 import { PACKAGE_JSON } from "./constants.js";
 import { FliskError } from "./errors.js";
-function jsonSyntaxLine(error, text) {
+export function jsonSyntaxLine(error, text) {
     const position = error?.position;
     if (typeof position === "number" && position >= 0) {
         return text.slice(0, position).split("\n").length;

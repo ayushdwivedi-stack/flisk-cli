@@ -414,14 +414,19 @@ describe("VALID_RESOURCE_TYPES", () => {
 });
 
 describe("name length (found by FALSIFIER: a 64-character name was scaffolded)", () => {
-  it("accepts 63 characters and rejects 64 for resources and stacks", () => {
-    expect(validateResourceName("x".repeat(63)).valid).toBe(true);
+  it("accepts 59 characters and rejects 60 for resources", () => {
+    expect(validateResourceName("x".repeat(59)).valid).toBe(true);
+    const result = validateResourceName("x".repeat(60));
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain("60 characters");
+    expect(result.error).toContain("59");
+  });
+
+  it("accepts 63 characters and rejects 64 for stacks", () => {
     expect(validateStackName("x".repeat(63)).valid).toBe(true);
-    for (const validate of [validateResourceName, validateStackName]) {
-      const result = validate("x".repeat(64));
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain("64 characters");
-    }
+    const result = validateStackName("x".repeat(64));
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain("64 characters");
   });
 });
 

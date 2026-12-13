@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-// The private Linux runner exposes two CPUs. Vitest's default reserves one, serializing full coverage past the job limit.
+// The repo is public, so the Linux runner has four CPUs. A --maxWorkers pin made for a two-CPU private runner left half idle.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -15,8 +15,8 @@ const fullCoverage = job.steps.find(
 );
 const cli = JSON.parse(readFileSync(new URL("../../cli/package.json", import.meta.url), "utf8"));
 
-test("full coverage uses both private-runner CPUs without changing the fork pool or isolating fewer tests", () => {
-  assert.equal(fullCoverage.run, "bun run test:coverage --maxWorkers=2");
+test("full coverage leaves the worker count to Vitest and still requires Tilt", () => {
+  assert.equal(fullCoverage.run, "bun run test:coverage");
   assert.equal(fullCoverage.env.FLISK_REQUIRE_TILT, "1");
 });
 

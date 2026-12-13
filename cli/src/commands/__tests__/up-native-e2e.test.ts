@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   cleanEnv,
   createTempDir,
+  createTempProject,
   fliskBin,
   parseEnvelope,
   runFlisk,
@@ -121,6 +122,43 @@ function exitOf(child: ChildProcess): Promise<number | null> {
 }
 
 describe("flisk up with local processes (no Docker, no Tilt)", () => {
+  it.each([false, true])(
+    "leaves the project registry untouched in a dry run (record exists: %s)",
+    async (existing) => {
+      const root = createTempProject({
+        projectJson: { project: { name: "native-preview" } },
+        stacks: {
+          app: { api: { appType: "backend", command: "node server.js", port: await freePort() } },
+        },
+      });
+      const home = createTempDir();
+      const dir = join(home, ".flisk", "projects");
+      const record = join(dir, "native-preview.json");
+      const previous = JSON.stringify({
+        name: "native-preview",
+        roots: [root],
+        stacks: ["previous"],
+        updatedAt: "earlier",
+      });
+      if (existing) {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(record, previous);
+      }
+
+      const result = runFlisk(["up", "--dry-run", "--json"], {
+        cwd: root,
+        env: { HOME: home, USERPROFILE: home },
+      });
+      expect(result.status).toBe(0);
+      expect(parseEnvelope(result.stdout).data).toMatchObject({ stack: "app", services: ["api"] });
+      if (existing) {
+        expect(readFileSync(record, "utf8")).toBe(previous);
+      } else {
+        expect(existsSync(dir)).toBe(false);
+      }
+    },
+  );
+
   it("starts an API and a website that calls it, and flisk down stops both", async () => {
     const root = createTempDir("flisk-native-e2e-");
     const machine = machineWithoutDocker(root);
@@ -181,6 +219,7 @@ describe("flisk up with local processes (no Docker, no Tilt)", () => {
     expect(parseEnvelope(down.stdout).data).toEqual({
       ok: true,
       runtime: "native",
+      idle: false,
       stopped: ["unopinionated-api", "unopinionated-web"],
       stoppedEventWatchers: [],
     });

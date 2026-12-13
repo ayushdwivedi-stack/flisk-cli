@@ -191,7 +191,7 @@ describe("optional gateway capability", () => {
       const result = checkIngressPorts(undefined, "test-project", [80, 443], {
         capabilities: { gateway: false },
       });
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
       expect(result.message).toContain("Gateway capability disabled");
     });

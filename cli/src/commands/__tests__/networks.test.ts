@@ -80,9 +80,10 @@ describe("networksCommand and helpers", () => {
     tempDir = mkdtempSync(join(tmpdir(), "flisk-networks-test-"));
     process.chdir(tempDir);
     networksCommand.setOptionValue("stack", undefined);
-    networksCommand.setOptionValue("json", false);
-    networksCommand.setOptionValue("jsonLegacy", false);
-    networksCommand.setOptionValue("raw", false);
+    // Reset option sources as well as values: these flags were not supplied on the next parse.
+    networksCommand.setOptionValueWithSource("json", false, "default");
+    networksCommand.setOptionValueWithSource("jsonLegacy", false, "default");
+    networksCommand.setOptionValueWithSource("raw", false, "default");
     vi.spyOn(hostPortPlan, "createHostPortPlan").mockResolvedValue({
       ingressHttp: 80,
       ingressHttps: 443,
@@ -119,6 +120,8 @@ describe("networksCommand and helpers", () => {
       webUi?: boolean;
       command?: string;
       dockerfile?: string;
+      image?: string;
+      healthCheck?: Record<string, unknown>;
       /** Override the conventional `services/<stack>/<name>` folder, e.g. `api` for a `flisk create` layout. */
       dir?: string;
     }> = [],
@@ -165,6 +168,8 @@ describe("networksCommand and helpers", () => {
             ...(r.webUi !== undefined ? { webUi: r.webUi } : {}),
             ...(r.command ? { command: r.command } : {}),
             ...(r.dockerfile ? { dockerfile: r.dockerfile } : {}),
+            ...(r.image ? { image: r.image } : {}),
+            ...(r.healthCheck ? { healthCheck: r.healthCheck } : {}),
           },
           null,
           2,
@@ -302,14 +307,16 @@ describe("networksCommand and helpers", () => {
       expectNoCurlSpawn();
     });
 
-    it("falls back to the port check when the HTTP check cannot run", async () => {
+    it("does not report running from a bare port check when the HTTP check fails and no container runs", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       vi.mocked(globalThis.fetch).mockRejectedValueOnce(new Error("fetch failed"));
       vi.spyOn(portAssignment, "checkPortStatus").mockResolvedValueOnce("running");
+      vi.mocked(childProcess.spawn).mockImplementationOnce(() =>
+        createMockChildProcess({ stdout: "" }),
+      );
 
-      expect(await checkServiceStatus("web", 3000, "http://app.acme.localhost/")).toBe("running");
-      expect(portAssignment.checkPortStatus).toHaveBeenCalledWith(3000);
-      expect(childProcess.spawn).not.toHaveBeenCalled();
+      expect(await checkServiceStatus("web", 3000, "http://app.acme.localhost/")).toBe("stopped");
+      expect(portAssignment.checkPortStatus).not.toHaveBeenCalled();
     });
 
     it("returns running on 2xx/3xx HTTP status and stopped on 4xx/5xx", async () => {
@@ -328,20 +335,14 @@ describe("networksCommand and helpers", () => {
       expect(childProcess.spawn).not.toHaveBeenCalled();
     });
 
-    it("falls back to port probe and Docker container check, handling Docker command failure", async () => {
+    it("falls back to Docker container check, handling Docker command failure", async () => {
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-      vi.spyOn(portAssignment, "checkPortStatus").mockResolvedValueOnce("running");
-      expect(await checkServiceStatus("orders-api", 4000)).toBe("running");
-
-      vi.spyOn(portAssignment, "checkPortStatus").mockResolvedValueOnce("unknown");
       vi.mocked(childProcess.spawn).mockImplementationOnce(() =>
         createMockChildProcess({ stdout: "flisk-orders-api\n" }),
       );
       expect(await checkServiceStatus("orders-api", 4000)).toBe("running");
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Could not check port 4000"));
 
-      vi.spyOn(portAssignment, "checkPortStatus").mockResolvedValueOnce("stopped");
       vi.mocked(childProcess.spawn).mockImplementationOnce(() =>
         createMockChildProcess({ error: new Error("docker ENOENT") }),
       );
@@ -494,14 +495,14 @@ describe("networksCommand and helpers", () => {
       expect(output).toContain("export FLISK_PUBLIC_HOST=flisk-project.localhost");
     });
 
-    it("emits machine error envelope when --stack does not exist in --json mode", async () => {
+    it.each(["missing", "", " "])("rejects invalid --stack %j in --json mode", async (stack) => {
       setupProject("acme", [{ name: "web", appType: "frontend", stack: "shop", port: 5173 }]);
       const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
       vi.spyOn(console, "error").mockImplementation(() => {});
       const { exit } = captureExit();
 
       await expect(
-        networksCommand.parseAsync(["node", "flisk", "--stack", "missing", "--json"], {
+        networksCommand.parseAsync(["node", "flisk", "--stack", stack, "--json"], {
           from: "node",
         }),
       ).rejects.toThrow();
@@ -510,6 +511,8 @@ describe("networksCommand and helpers", () => {
       const stdout = logSpy.mock.calls.map((c) => c.join(" ")).join("\n");
       const envelope = parseEnvelope(stdout);
       expect(envelope.errors[0]?.code).toBe("STACK_NOT_FOUND");
+      expect(envelope.errors[0]?.message).toContain(`Stack "${stack}" not found`);
+      expect(hostPortPlan.createHostPortPlan).not.toHaveBeenCalled();
     });
 
     it("emits machine error envelope when run outside a project in --json mode", async () => {
@@ -549,7 +552,7 @@ describe("networksCommand and helpers", () => {
       ).toEqual(["services/shop/orders-api", "services/shop/web"]);
 
       lines.length = 0;
-      networksCommand.setOptionValue("json", false);
+      networksCommand.setOptionValueWithSource("json", false, "default");
       await networksCommand.parseAsync(["node", "flisk", "--stack", "shop", "--json-legacy"], {
         from: "node",
       });
@@ -558,7 +561,7 @@ describe("networksCommand and helpers", () => {
       expect(legacyReport).toHaveLength(2);
 
       lines.length = 0;
-      networksCommand.setOptionValue("jsonLegacy", false);
+      networksCommand.setOptionValueWithSource("jsonLegacy", false, "default");
       const { exit } = captureExit();
       await expect(
         networksCommand.parseAsync(["node", "flisk", "--stack", "shop", "--raw"], {
@@ -570,16 +573,20 @@ describe("networksCommand and helpers", () => {
       expect(lines.join("\n")).toContain("http://api.acme.localhost:80/api/orders");
     });
 
-    it("exits with error when --stack does not exist in interactive mode", async () => {
+    it.each(["missing", "", " "])("rejects invalid --stack %j in text mode", async (stack) => {
       setupProject("acme", [{ name: "web", appType: "frontend", stack: "shop", port: 5173 }]);
-      vi.spyOn(console, "error").mockImplementation(() => {});
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
       const { exit } = captureExit();
 
       await expect(
-        networksCommand.parseAsync(["node", "flisk", "--stack", "missing"], { from: "node" }),
+        networksCommand.parseAsync(["node", "flisk", "--stack", stack], { from: "node" }),
       ).rejects.toThrow();
 
       expect(exit).toHaveBeenCalledWith(1);
+      expect(stripVTControlCharacters(error.mock.calls.flat().join("\n"))).toContain(
+        `Stack "${stack}" not found`,
+      );
+      expect(hostPortPlan.createHostPortPlan).not.toHaveBeenCalled();
     });
 
     describe("native local-process project", () => {
@@ -724,6 +731,61 @@ describe("networksCommand and helpers", () => {
           status: "stopped",
         });
         expect(warnSpy).not.toHaveBeenCalled();
+      });
+
+      it("does not advertise a database container as an http URL", async () => {
+        setupProject("app", [
+          ...commandServices,
+          {
+            name: "mysql",
+            appType: "bring-your-own",
+            image: "mysql:8.4",
+            port: 3306,
+            healthCheck: { command: ["mysqladmin", "ping"] },
+          },
+        ]);
+        writeNativeRun({
+          "app-api": { pid: process.pid, port: 4000, ready: true },
+          "app-web": { pid: process.pid, port: 3001, ready: true },
+          mysql: { pid: process.pid, port: 3306, ready: true },
+        });
+        const lines = captureLogLines();
+
+        await networksCommand.parseAsync(["node", "flisk", "--json"], { from: "node" });
+
+        const envelope = parseEnvelope(lines.join("\n"));
+        const mysql = (envelope.data.services as Array<{ name: string; url: string }>).find(
+          (service) => service.name === "mysql",
+        );
+        expect(mysql?.url).toBe("localhost:3306");
+      });
+
+      it("keeps a web container with a command health check as an http URL", async () => {
+        setupProject("app", [
+          ...commandServices,
+          {
+            name: "web-ui",
+            appType: "bring-your-own",
+            image: "nginx:alpine",
+            port: 8080,
+            webUi: true,
+            healthCheck: { command: ["curl", "-f", "http://localhost:8080/"] },
+          },
+        ]);
+        writeNativeRun({
+          "app-api": { pid: process.pid, port: 4000, ready: true },
+          "app-web": { pid: process.pid, port: 3001, ready: true },
+          "web-ui": { pid: process.pid, port: 8080, ready: true },
+        });
+        const lines = captureLogLines();
+
+        await networksCommand.parseAsync(["node", "flisk", "--json"], { from: "node" });
+
+        const envelope = parseEnvelope(lines.join("\n"));
+        const webUi = (envelope.data.services as Array<{ name: string; url: string }>).find(
+          (service) => service.name === "web-ui",
+        );
+        expect(webUi?.url).toBe("http://localhost:8080");
       });
 
       it("shows every service stopped when no native run is on record", async () => {
@@ -909,6 +971,33 @@ describe("networksCommand and helpers", () => {
             (service) => service.status === "running",
           ),
         ).toBe(true);
+        expect(warnSpy).not.toHaveBeenCalled();
+      });
+
+      it("marks services stopped when a foreign process listens on their port while the stack is down", async () => {
+        setupProject("acme", [
+          { name: "api", appType: "backend", stack: "main", port: 4000 },
+          { name: "web", appType: "frontend", stack: "main", port: 3000 },
+        ]);
+        dockerUp();
+        vi.spyOn(portAssignment, "checkPortStatus").mockResolvedValue("running");
+        vi.mocked(globalThis.fetch).mockRejectedValue(new Error("connect ECONNREFUSED"));
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const lines = captureLogLines();
+
+        await networksCommand.parseAsync(["node", "flisk", "--json"], { from: "node" });
+
+        const envelope = parseEnvelope(lines.join("\n"));
+        expect(envelope.data.warnings).toEqual(["2 URLs not reachable"]);
+        expect(
+          (envelope.data.services as Array<{ name: string; status: string }>).map((s) => ({
+            name: s.name,
+            status: s.status,
+          })),
+        ).toEqual([
+          { name: "api", status: "stopped" },
+          { name: "web", status: "stopped" },
+        ]);
         expect(warnSpy).not.toHaveBeenCalled();
       });
     });

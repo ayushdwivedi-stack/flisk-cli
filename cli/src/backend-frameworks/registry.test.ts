@@ -1,8 +1,23 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveAgentRuntime } from "../agent-runtimes/registry.js";
-import { getBackendIndexTemplate } from "../backend-languages/bun.js";
+import {
+  getBackendIndexTemplate,
+  getDrizzleBackendIndexTemplate,
+} from "../backend-languages/bun.js";
+import {
+  BACKEND_BIOME_CONFIG,
+  DRIZZLE_CONFIG_TEMPLATE,
+  DRIZZLE_DB_TEMPLATE,
+  DRIZZLE_SCHEMA_TEMPLATE,
+} from "../commands/resource.js";
+import { getBackendTestTemplate } from "../generator/resource-templates.js";
 import { FliskError } from "../utils/errors.js";
 import { elysiaBackendProvider } from "./elysia.js";
 import { expressBackendProvider } from "./express.js";
@@ -219,5 +234,72 @@ describe("resolveBackendFramework", () => {
         'Unknown backend framework "sinatra".',
       );
     });
+  });
+});
+
+describe("generated backend scaffold lint", () => {
+  it("passes biome check with zero errors and warnings across all frameworks", () => {
+    // Resolve via Node module resolution: bun workspaces may hoist @biomejs/biome to the repo root.
+    const requireFromHere = createRequire(import.meta.url);
+    const biomeBin = join(
+      dirname(requireFromHere.resolve("@biomejs/biome/package.json")),
+      "bin/biome",
+    );
+    // A dist/ file that would fail if it were linted: an unused let and a concatenation.
+    // It is here to prove the backend biome config excludes dist/ (#153).
+    const distViolation = `let unused = 1;
+console.log('a' + 'b');
+`;
+    const scratch = mkdtempSync(join(tmpdir(), "flisk-backend-lint-"));
+    try {
+      const cases: Array<{
+        id: string;
+        index: string;
+        extraFiles?: Array<[string, string]>;
+      }> = [
+        ...Object.entries(BACKEND_FRAMEWORKS).map(([id, provider]) => ({
+          id,
+          index: provider.createIndex("sample-api"),
+        })),
+        {
+          id: "hono-drizzle",
+          index: getDrizzleBackendIndexTemplate("sample-api"),
+          extraFiles: [
+            ["src/db.ts", DRIZZLE_DB_TEMPLATE],
+            ["src/schema.ts", DRIZZLE_SCHEMA_TEMPLATE],
+            ["drizzle.config.ts", DRIZZLE_CONFIG_TEMPLATE],
+          ] as Array<[string, string]>,
+        },
+      ];
+      for (const { id, index, extraFiles } of cases) {
+        const appDir = join(scratch, id);
+        mkdirSync(join(appDir, "src"), { recursive: true });
+        mkdirSync(join(appDir, "tests"), { recursive: true });
+        mkdirSync(join(appDir, "dist"), { recursive: true });
+        writeFileSync(
+          join(appDir, "biome.json"),
+          `${JSON.stringify(BACKEND_BIOME_CONFIG, null, 2)}\n`,
+        );
+        writeFileSync(join(appDir, "src/index.ts"), index);
+        writeFileSync(
+          join(appDir, "tests/sample-api.test.ts"),
+          getBackendTestTemplate("sample-api"),
+        );
+        for (const [filename, content] of extraFiles ?? []) {
+          const target = join(appDir, filename);
+          mkdirSync(dirname(target), { recursive: true });
+          writeFileSync(target, content);
+        }
+        writeFileSync(join(appDir, "dist/index.js"), distViolation);
+        // --error-on-warnings ensures the useConst warning fails CI too (#153).
+        execFileSync(process.execPath, [biomeBin, "check", "--error-on-warnings", "."], {
+          cwd: appDir,
+          encoding: "utf-8",
+          stdio: "pipe",
+        });
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });

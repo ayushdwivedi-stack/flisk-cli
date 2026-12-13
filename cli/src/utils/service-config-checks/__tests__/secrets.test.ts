@@ -19,7 +19,7 @@ describe("checkRequiredSecrets", () => {
     const result = checkRequiredSecrets(project.root, undefined, {});
     expect(result.didPass).toBe(false);
     expect(result.message).toContain("secret SECRET_KEY has no value");
-    expect(result.message).toContain(join("services", "app", "api", "service.json"));
+    expect(result.message).toContain("services/app/api/service.json");
     expect(result.message).not.toContain("TOKEN");
     expect(result.fix).toContain(".env");
   });

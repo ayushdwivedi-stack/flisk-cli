@@ -29,7 +29,7 @@ function result(items: PreflightItem[], inProject = false): PreflightResult {
       items.length === 0
         ? ""
         : machineFailed
-          ? "Cold start blocked. Bun/Prisma/NATS are not the first failure.\nThey are generated after `flisk project`. Fix the machine checks below."
+          ? "Cold start blocked. Fix the machine checks below."
           : "Machine is ready. Project wiring is not.",
     footer: "",
   };
@@ -54,7 +54,7 @@ describe("cold preflight", () => {
   it("treats an unverified Docker version as a failed prerequisite", () => {
     const check = requireVerifiedDockerVersions({
       name: "Docker Versions",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Could not read Docker Engine/Compose versions",
     });
@@ -67,7 +67,7 @@ describe("cold preflight", () => {
     const output = formatColdPreflight(
       result([{ id: "docker", ok: false, message: "Docker is not running" }]),
     );
-    expect(output).toContain("Cold start blocked. Bun/Prisma/NATS are not the first failure.");
+    expect(output).toContain("Cold start blocked. Fix the machine checks below.");
   });
 
   it("distinguishes project wiring failures from machine failures", () => {

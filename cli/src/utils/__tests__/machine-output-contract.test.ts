@@ -6,6 +6,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { createFliskTools } from "../../mcp/tools.js";
+import { DOCTOR_SCHEMA_VERSION } from "../doctor-report.js";
 import {
   isMachineOutputEnvelope,
   type MachineOutputEnvelope,
@@ -95,7 +97,6 @@ describe("machine output contract: every --json command emits the standard envel
     ["stacks", ["stacks", "--json"]],
     ["resources", ["resources", "--json"]],
     ["status", ["status", "--json"]],
-    ["doctor", ["doctor", "--json", "--no-ping"]],
     ["networks", ["networks", "--json"]],
     ["down", ["down", "--dry-run", "--json"]],
     ["up --dry-run", ["up", "--dry-run", "--json"]],
@@ -124,4 +125,66 @@ describe("machine output contract: every --json command emits the standard envel
     },
     60_000,
   );
+
+  // `doctor --json` has its own schemaVersion 2 (skipped checks report `didPass: null`, #214);
+  // apart from the version it keeps the standard envelope shape.
+  it("command 'doctor' and MCP 'doctor' emit the documented schemaVersion 2 envelope", async () => {
+    const projectRoot = createProject();
+    const result = runCli(["doctor", "--json", "--no-ping"], projectRoot);
+    expect(result.stdout, "stdout must be a single compact JSON line").toMatch(/^[^\r\n]+\r?\n$/);
+    const envelope = JSON.parse(result.stdout);
+    expect(Object.keys(envelope).sort()).toEqual(["data", "errors", "schemaVersion"].sort());
+    expect(envelope.schemaVersion).toBe(DOCTOR_SCHEMA_VERSION);
+    expect(Array.isArray(envelope.errors)).toBe(true);
+
+    const tools = createFliskTools(async (args, options) => {
+      const run = runCli(args, options?.cwd ?? projectRoot);
+      return {
+        exitCode: run.status,
+        stdout: run.stdout ?? "",
+        stderr: run.stderr ?? "",
+      };
+    });
+    const doctorTool = tools.find((tool) => tool.name === "doctor");
+    expect(doctorTool).toBeDefined();
+    const mcpResult = await doctorTool?.handler({ projectPath: projectRoot, noPing: true });
+    const mcpEnvelope = mcpResult?.data as { schemaVersion?: unknown };
+    expect(mcpEnvelope.schemaVersion).toBe(envelope.schemaVersion);
+    expect(mcpEnvelope.schemaVersion).toBe(DOCTOR_SCHEMA_VERSION);
+  }, 60_000);
+
+  it("documents per-command schemaVersion in machine-readable-cli.md, doctor-contract.md, and doctor --help", () => {
+    const projectRoot = createProject();
+    const machineDoc = fs.readFileSync(
+      path.join(repoRoot, "docs", "reference", "machine-readable-cli.md"),
+      "utf-8",
+    );
+    expect(machineDoc).toMatch(/per[- ]command/i);
+    expect(machineDoc).toContain("(command, schemaVersion)");
+    expect(machineDoc).toContain(`\`schemaVersion: ${DOCTOR_SCHEMA_VERSION}\``);
+    expect(machineDoc).toContain(`\`schemaVersion: ${SCHEMA_VERSION}\``);
+
+    const doctorDoc = fs.readFileSync(
+      path.join(repoRoot, "docs", "reference", "doctor-contract.md"),
+      "utf-8",
+    );
+    expect(doctorDoc).toContain(`schemaVersion: ${DOCTOR_SCHEMA_VERSION}`);
+    expect(doctorDoc).toMatch(/1\s*→\s*2/);
+    expect(doctorDoc).toMatch(/MCP `doctor`/);
+
+    const help = runCli(["doctor", "--help"], projectRoot);
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain(`schemaVersion ${DOCTOR_SCHEMA_VERSION}`);
+    expect(help.stdout).toMatch(/per[- ]command/i);
+  }, 60_000);
+
+  it("documents one usage-error exit code for unknown commands in both modes (#644)", () => {
+    const machineDoc = fs.readFileSync(
+      path.join(repoRoot, "docs", "reference", "machine-readable-cli.md"),
+      "utf-8",
+    );
+    expect(machineDoc).not.toContain("unknown command is the exception");
+    expect(machineDoc).toContain("exits `2` in both modes");
+    expect(machineDoc).toContain("including an unknown command");
+  });
 });

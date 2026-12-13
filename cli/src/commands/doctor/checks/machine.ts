@@ -123,7 +123,7 @@ export const CONTAINER_MACHINE_CHECKS: DoctorTableEntry[] = [
       if (ctx.options.dockerProbe === false) {
         return {
           name: DOCKER_FILE_SHARING_CHECK,
-          didPass: true,
+          didPass: null,
           isSkipped: true,
           message: "Skipped the bind-mount probe (--no-docker-probe)",
         };

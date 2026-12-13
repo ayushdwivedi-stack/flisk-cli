@@ -39,7 +39,7 @@ to_mib() {
 
 samples=0 cpu_total=0 mem_peak=0
 end=$((SECONDS + sample_seconds))
-while [ "$SECONDS" -lt "$end" ]; do
+while [[ "$SECONDS" -lt "$end" ]]; do
   line="$(docker stats --no-stream --format '{{.CPUPerc}} {{.MemUsage}}' "$container")"
   cpu="${line%%\%*}"
   mem="$(to_mib "$(echo "$line" | awk '{print $2}')")"
@@ -53,8 +53,8 @@ cpu_avg="$(awk -v t="$cpu_total" -v n="$samples" 'BEGIN { printf "%.2f", t / n }
 echo "Samples: ${samples} over ${sample_seconds}s | peak memory: ${mem_peak} MiB (max ${max_mem_mib}) | avg CPU: ${cpu_avg}% (max <${max_cpu_pct}%)"
 
 failed=0
-[ "$bun_processes" -eq 1 ] || { echo "FAIL: expected 1 Bun process, found ${bun_processes}" >&2; failed=1; }
+[[ "$bun_processes" -eq 1 ]] || { echo "FAIL: expected 1 Bun process, found ${bun_processes}" >&2; failed=1; }
 awk -v m="$mem_peak" -v max="$max_mem_mib" 'BEGIN { exit !(m <= max) }' || { echo "FAIL: memory over budget" >&2; failed=1; }
 awk -v c="$cpu_avg" -v max="$max_cpu_pct" 'BEGIN { exit !(c < max) }' || { echo "FAIL: CPU over budget" >&2; failed=1; }
-[ "$failed" -eq 0 ] && echo "PASS: ${container} is within the idle footprint budget"
+[[ "$failed" -eq 0 ]] && echo "PASS: ${container} is within the idle footprint budget"
 exit "$failed"

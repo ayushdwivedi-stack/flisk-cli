@@ -353,6 +353,20 @@ test("every marketplace points at a folder with that host's manifest", () => {
   assert.ok(existsSync(path.join(ROOT, gemini.contextFileName)), "Gemini context file");
 });
 
+test("every manifest carries package.json's version, so each release is a new plugin version", () => {
+  const { version } = readJson(ROOT, "package.json");
+  for (const rel of [
+    `${CLAUDE_PLUGIN_DIR}/.claude-plugin/plugin.json`,
+    `${PLUGIN_DIR}/plugin.json`,
+    `${PLUGIN_DIR}/.claude-plugin/plugin.json`,
+    `${PLUGIN_DIR}/.codex-plugin/plugin.json`,
+    `${PLUGIN_DIR}/.cursor-plugin/plugin.json`,
+    "gemini-extension.json",
+  ]) {
+    assert.equal(readJson(ROOT, rel).version, version, rel);
+  }
+});
+
 test("the Claude Code plugin ships no POSIX shell launcher", () => {
   const dir = path.join(ROOT, CLAUDE_PLUGIN_DIR);
   const walk = (d) =>
@@ -405,6 +419,7 @@ test("the generator follows the skill sources: a changed skill is rewritten and 
   const repo = mkdtempSync(path.join(tmpdir(), "agent-plugin-"));
   try {
     const skill = (name) => path.join(repo, SKILLS_SOURCE, name, "SKILL.md");
+    writeFileSync(path.join(repo, "package.json"), JSON.stringify({ version: "2.3.4" }));
     for (const name of ["flisk-a", "flisk-b"]) {
       mkdirSync(path.dirname(skill(name)), { recursive: true });
       writeFileSync(skill(name), `---\nname: ${name}\n---\nSee [docs](../../../docs/x.md).\n`);

@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { findOnPath } from "../utils/which.js";
 import { NODE_DEV_COMMAND, nodeBackendProvider } from "./node.js";
 
 /** Get the actual server source emitted by the Node backend scaffold. */
@@ -50,28 +51,53 @@ describe("Node backend language module", () => {
     expect(server).toContain('status: "ok", service: name');
   });
 
-  it("passes the generated backend's HTTP regression tests", () => {
-    const dir = mkdtempSync(join(tmpdir(), "flisk-node-backend-"));
-    try {
-      for (const file of nodeBackendProvider.createFiles?.("test-app") ?? []) {
-        const path = join(dir, file.filename);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, file.content);
+  it.each(["bun", "npm"])(
+    "runs the generated backend's scripts with %s",
+    (runner) => {
+      const executable = findOnPath(runner);
+      expect(executable, `${runner} must be installed to verify the scaffold`).toBeTruthy();
+      const dir = mkdtempSync(join(tmpdir(), "flisk-node-backend-"));
+      try {
+        for (const file of nodeBackendProvider.createFiles?.("test-app") ?? []) {
+          const path = join(dir, file.filename);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, file.content);
+        }
+
+        const env = { ...process.env, NODE_ENV: "development" };
+        if (runner === "bun" && executable) {
+          const pathKey = Object.keys(env).find((key) => /^path$/i.test(key)) ?? "PATH";
+          const path = [dirname(executable), process.env.SystemRoot]
+            .filter(Boolean)
+            .join(delimiter);
+          // Run outside the outer npm lifecycle so Bun resolves its own Node alias.
+          for (const key of Object.keys(env)) {
+            if (/^(npm_|node$)/i.test(key)) Reflect.deleteProperty(env, key);
+          }
+          Object.assign(env, { [pathKey]: path });
+          expect(findOnPath("node", path)).toBeNull();
+        }
+
+        for (const task of ["test", "build", "lint"]) {
+          // Windows npm uses a .cmd shim. Only fixed arguments are sent through the shell.
+          const shell = runner === "npm" && process.platform === "win32";
+          const result = spawnSync(shell ? `npm run ${task}` : runner, shell ? [] : ["run", task], {
+            cwd: dir,
+            encoding: "utf8",
+            env,
+            shell,
+            timeout: 10_000,
+          });
+          const output = `${runner} run ${task}\n${result.stdout}\n${result.stderr}`;
+          expect(result.error, output).toBeUndefined();
+          expect(result.status, output).toBe(0);
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
       }
-
-      const result = spawnSync(process.execPath, ["--test", "tests/health.test.js"], {
-        cwd: dir,
-        encoding: "utf8",
-        env: { ...process.env, NODE_ENV: "test" },
-        timeout: 20_000,
-      });
-
-      expect(result.error, result.stderr).toBeUndefined();
-      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }, 25_000);
+    },
+    35_000,
+  );
 });
 
 describe("Node backend provider contract", () => {
@@ -95,6 +121,7 @@ describe("Node backend provider contract", () => {
   it("generates the expected configuration and source files", () => {
     expect(files.map((file) => file.filename)).toEqual([
       "package.json",
+      "scripts/tasks.js",
       "package-lock.json",
       "src/index.js",
       "tests/health.test.js",
@@ -114,14 +141,13 @@ describe("Node backend provider contract", () => {
   it("emits a build script so the fresh scaffold passes the Startup Scripts check (#4968)", () => {
     const packageJson = JSON.parse(generatedFile("package.json"));
 
-    // Plain JavaScript has no compile step, but doctor requires dev, build and
-    // start from every backend package.json. `node --check` is a real syntax
-    // check of the entrypoint, not a placeholder.
+    // Doctor requires dev, build and start from every backend package.json.
     expect(packageJson.scripts).toMatchObject({
       dev: "node --watch src/index.js",
-      build: "node --check src/index.js",
+      build: "node scripts/tasks.js check",
       start: "node src/index.js",
-      test: "node --test",
+      test: "node scripts/tasks.js test",
+      lint: "node scripts/tasks.js check",
     });
   });
 

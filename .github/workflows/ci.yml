@@ -6,7 +6,7 @@ on:
   merge_group:
   workflow_dispatch:
   schedule:
-    - cron: "0 6 * * 1" # weekly coverage badge refresh
+    - cron: "0 6 * * 1" # weekly: the macOS tests and the coverage badge
 
 permissions:
   contents: read
@@ -174,14 +174,17 @@ jobs:
       - uses: crate-ci/typos@276087d9a4f06398b3e04825487805e2d7375888 # v1.52.2
         with:
           config: ./.github/_typos.toml
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !cancelled() }}
         with:
-          node-version: 22.23.5
+          node-version: 24.22.3
       - if: ${{ !cancelled() }}
         run: bash tests/e2e/static/skills-and-docs.sh
       - if: ${{ !cancelled() }}
         run: node --test scripts/docs/tabs.test.mjs scripts/docs/fit.test.mjs scripts/docs/llms-demo-links.test.mjs scripts/sync-llms-demos.test.mjs scripts/agent-plugin.test.mjs scripts/contributor-merged.test.mjs scripts/check-adopters.test.mjs
+      # The active/disabled workflow lists in .github/workflows-disabled/README.md must match the directories (#235).
+      - if: ${{ !cancelled() }}
+        run: node scripts/check-workflows-readme.mjs
       # Only when the table itself changed: the rows are checked against the npm registry and their links (#490).
       - name: Validate ADOPTERS.md rows
         if: ${{ !cancelled() && needs.changes.outputs.adopters == 'true' }}
@@ -225,13 +228,14 @@ jobs:
           extra_args: --only-verified
 
   # The same unit suite on a clean macOS runner (#2898): a test that only passes on Linux (a real ~/.flisk cache, a tool on PATH,
-  # a fixed port) is caught when it is added, not on a contributor's laptop. No Tilt (the Linux-only setup action), so the
+  # a fixed port) is caught within a week, not on a contributor's laptop. Weekly and manual runs only: on every pull request it
+  # was about 10 macOS minutes a run. No Tilt (the Linux-only setup action), so the
   # Tilt-gated tests skip here and still run in the Linux job. Not required until it has been green for a while.
   test-macos:
     name: 🍎 Test (macOS)
     runs-on: macos-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -242,45 +246,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          fetch-depth: 2 # a queue entry is diffed against its first parent
       - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.23.5
+          node-version: 24.22.3
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Build the CLI (the e2e-style tests spawn cli/bin/flisk.js, which imports dist/)
         run: bun run build
-      # A pull request or queue entry runs the unit tests its change can affect, not the whole suite (scripts/ci/select-unit-tests.sh decides, and
-      # falls back to everything for any change outside cli/src and cli/dist); manual and scheduled runs run everything.
-      - name: Choose the unit tests for this event
-        id: select
-        working-directory: .
-        env:
-          EVENT: ${{ github.event_name }}
-        run: scripts/ci/select-unit-tests.sh "$RUNNER_TEMP/unit-select"
       - name: Run TypeScript unit tests
-        if: ${{ steps.select.outputs.mode != 'selected' }}
         run: bun run test
-      - name: Run the unit tests this queue entry affects
-        if: ${{ steps.select.outputs.mode == 'selected' }}
-        shell: bash
-        env:
-          SELECT_DIR: ${{ runner.temp }}/unit-select
-        run: |
-          related=()
-          while IFS= read -r line || [ -n "$line" ]; do
-            if [ -n "$line" ]; then related+=("$line"); fi
-          done < "$SELECT_DIR/related.txt"
-          files=()
-          while IFS= read -r line || [ -n "$line" ]; do
-            if [ -n "$line" ]; then files+=("$line"); fi
-          done < "$SELECT_DIR/files.txt"
-          status=0
-          # The tests that import a changed file, then the test files picked by name: the ones that start the built CLI (they run
-          # cli/dist as a child process, which the import graph cannot see) and the ones that read a changed docs, workflow or script file.
-          if [ "${#related[@]}" -gt 0 ]; then bun run test:related "${related[@]}" || status=$?; fi
-          if [ "${#files[@]}" -gt 0 ]; then bun run test:files "${files[@]}" || status=$?; fi
-          exit "$status"
 
   # The repo's shell, static and Node script checks do not need the CLI build, coverage output or Docker. Running them here
   # keeps the 38 to 45 s `make test-shell` step off the Test job's critical path (#3836).
@@ -297,9 +271,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.23.5
+          node-version: 24.22.3
       # The only install lifecycle script here installs developer git hooks; this job needs no hooks and the repo ships none.
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Shell, static and Node script checks
@@ -328,9 +302,9 @@ jobs:
       - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
       - name: Install Tilt for Starlark generator tests
         uses: ./.github/actions/setup-tilt # zizmor: ignore[self-repository] composite action resolves from this commit
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.23.5
+          node-version: 24.22.3
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Free host Postgres port before project integration tests
         uses: ./.github/actions/free-postgres-port # zizmor: ignore[self-repository] composite action resolves from this commit
@@ -349,10 +323,8 @@ jobs:
       - name: Run TypeScript unit tests with coverage
         if: ${{ steps.select.outputs.mode != 'selected' }}
         working-directory: cli
-        # Vitest reserves a CPU by default, leaving one worker on private two-CPU Linux runners.
-        # Pinned-Tilt full-coverage benchmark: 806s with that default, 340s with two workers (same 773 files).
-        # Keep every test, coverage report/floor and the ten-minute hang guard; use both runner CPUs instead.
-        run: bun run test:coverage --maxWorkers=2
+        # No --maxWorkers: public repo runners have 4 CPUs, so the old pin of 2 (made for private runners) left half idle.
+        run: bun run test:coverage
         env:
           FLISK_REQUIRE_TILT: '1'
       - name: Run the unit tests this queue entry affects
@@ -370,12 +342,12 @@ jobs:
           while IFS= read -r line || [ -n "$line" ]; do
             if [ -n "$line" ]; then files+=("$line"); fi
           done < "$SELECT_DIR/files.txt"
-          status=0
-          # The tests that import a changed file, then the test files picked by name: the ones that start the built CLI (they run
-          # cli/dist as a child process, which the import graph cannot see) and the ones that read a changed docs, workflow or script file.
-          if [ "${#related[@]}" -gt 0 ]; then bun run test:related "${related[@]}" || status=$?; fi
-          if [ "${#files[@]}" -gt 0 ]; then bun run test:files "${files[@]}" || status=$?; fi
-          exit "$status"
+          # One Vitest run for both lists, so a file in both runs once. `related` takes the tests that import a changed file,
+          # and a test file passed to it selects itself: the picked-by-name ones start the built CLI (cli/dist as a child
+          # process, which the import graph cannot see) or read a changed docs, workflow or script file.
+          all=(${related[@]+"${related[@]}"} ${files[@]+"${files[@]}"})
+          if [ "${#all[@]}" -gt 0 ]; then bun run test:related "${all[@]}"; fi
+
       # The shell, static and Node script checks run in the parallel 🧰 Repo script checks job (#3836).
       # Fails when a high-risk area drops below its baseline in cli/coverage-baseline.json (the ratchet).
       - name: Coverage ratchet for high-risk areas
@@ -503,9 +475,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.23.5
+          node-version: 24.22.3
 
       - name: Build
         run: |
@@ -546,7 +518,7 @@ jobs:
           if-no-files-found: error
 
       # The published package runs on the oldest Node the package supports, not the Node that builds the tarball.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.12.0
 
@@ -611,9 +583,9 @@ jobs:
           persist-credentials: false
       # The installed CLI's cold start needs Bun on PATH (the check fails without it).
       - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.23.5
+          node-version: 24.22.3
 
       - name: Download the packed CLI
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -680,7 +652,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.12.0
 
@@ -719,7 +691,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2
+      - uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
         with:
           fail-on-error: true
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
@@ -760,7 +732,7 @@ jobs:
     # jobs at 30 minutes.
     timeout-minutes: 30
     if: always()
-    needs: [lint, quick-checks, repo-scripts, test, package, package-smoke, dependency-review, workflow-audit]
+    needs: [changes, lint, quick-checks, repo-scripts, test, package, package-smoke, dependency-review, workflow-audit]
     permissions:
       contents: read
       checks: read # reads the e2e gates' check runs on the head commit
@@ -775,26 +747,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Render summary
+      - name: Render and verify summary
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: |
-          {
-            echo "## CI Summary"
-            echo ""
-            echo "| Check | Result |"
-            echo "|---|---|"
-            echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(
-              if .value.result == "success" then "✅ Passed"
-              elif .value.result == "skipped" then "⏭️ Skipped"
-              elif .value.result == "cancelled" then "🚫 Cancelled"
-              else "❌ Failed" end) |"'
-          } >> "$GITHUB_STEP_SUMMARY"
-          # The table alone passes the job, so a failed or cancelled job above would not fail the required check.
-          if echo "$NEEDS" | jq -e 'any(.[]; .result != "success" and .result != "skipped")' >/dev/null; then
-            echo "::error::A job above did not pass. See the CI Summary table."
-            exit 1
-          fi
+        run: node scripts/evaluate-ci-summary.mjs
 
       # Waits for the gates that report for this event. Every gate waited for reports on every pull request (a gate whose paths
       # did not change passes at once), so a missing name fails the summary. A push to main runs the journeys gate only, and a

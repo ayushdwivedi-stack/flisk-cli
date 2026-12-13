@@ -328,11 +328,15 @@ export async function restartSupervisedService(host, name, id) {
         service.restarting = false;
     }
     const quietError = () => isQuietAfterStartupError(service, host.startupErrorQuietMs ?? STARTUP_ERROR_QUIET_MS);
+    let lastFailedStatus;
     const ready = service.plan.job
         ? (await service.exited) === 0 && !host.isStopping()
         : await waitForServiceReady(service.plan, {
             isAlive: () => !host.isStopping() && isChildRunning(service.child) && !quietError(),
             timeoutMs: host.readyTimeoutMs,
+            onFailedStatus: (status) => {
+                lastFailedStatus = status;
+            },
         });
     if (ready) {
         service.isReady = true;
@@ -351,7 +355,7 @@ export async function restartSupervisedService(host, name, id) {
                 : "exited before it was ready"
             : quietError()
                 ? STARTUP_ERROR_REASON
-                : `not ready after ${Math.round((host.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS) / 1000)}s (${notReadyReason(service.plan)})`,
+                : `not ready after ${Math.round((host.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS) / 1000)}s (${notReadyReason(service.plan, lastFailedStatus)})`,
         logsSince: startedAt,
     });
 }

@@ -8,6 +8,13 @@ export interface OverlayLogOptions {
  * free engine at destDir. Best-effort: returns false (never throws) if
  * there's no key configured, the key doesn't grant anything, or the fetch
  * fails - the caller should keep going with the free engine either way.
+ *
+ * Returns true only when the overlay actually changes at least one file. A
+ * file whose premium content is identical to what is already staged is
+ * left alone, and a run that changes nothing prints nothing about
+ * unlocking: the overlaid files live in the git-ignored engine output, so
+ * a file count here can never match the tracked files the project changed
+ * (#148) and is not printed at all.
  */
 export declare function applyPremiumOverlay(projectRoot: string, destDir: string, options?: OverlayLogOptions): Promise<boolean>;
 /** Checks whether the configured license key grants the "verdaccio" resource. */

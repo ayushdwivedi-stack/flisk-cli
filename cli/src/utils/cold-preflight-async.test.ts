@@ -147,7 +147,7 @@ describe("async cold preflight", () => {
     expect(cache.get(key)).toEqual({ output: "api_1\timage\t8080/tcp\n" });
   });
 
-  it("keeps the failure text and item order unchanged", async () => {
+  it("leads with the Docker failure and preserves check order", async () => {
     probes.checkDockerRuntime.mockResolvedValue({
       name: "Docker Runtime",
       didPass: false,
@@ -172,8 +172,7 @@ describe("async cold preflight", () => {
     expect(result.items.map((item) => item.id)).toEqual(["docker", "compose", "tilt", "bun"]);
     expect(formatColdPreflight(result)).toBe(
       [
-        "Cold start blocked. Bun 1.2+ must be installed on PATH.",
-        "Prisma/NATS configuration is project-specific and generated after `flisk project`. Fix the machine checks below.",
+        "Docker daemon is not running. Flisk cannot start containers.",
         "FAIL docker  Docker daemon is not running",
         "FAIL compose Docker Compose plugin not found",
         "  Install Docker Compose: https://docs.docker.com/compose/install/",

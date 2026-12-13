@@ -17,6 +17,7 @@ import {
   LOCAL_FRONTEND_DIR,
   starterInfo,
 } from "../../utils/create-plan.js";
+import { writeJsonFile } from "../../utils/file-helpers.js";
 import { JS_PACKAGE_MANAGERS } from "../../utils/which.js";
 
 /** A service `flisk resource --local` wrote: where it lives, how to install it, and how it starts. */
@@ -97,6 +98,30 @@ export function generatedServices(projectDir: string, answers: CreateAnswers): G
   return found;
 }
 
+/** Add generated flat JavaScript packages to the root manifest while keeping its grouped service glob. */
+export function registerLocalWorkspaces(projectDir: string, services: GeneratedService[]): void {
+  const dirs = services
+    .map((service) => service.dir)
+    .filter((dir) => readJson(join(projectDir, dir, "package.json")));
+  if (dirs.length === 0) return;
+  const path = join(projectDir, "package.json");
+  const manifest = readJson(path);
+  if (!manifest || !Array.isArray(manifest.workspaces)) return;
+  writeJsonFile(path, { ...manifest, workspaces: [...new Set([...manifest.workspaces, ...dirs])] });
+}
+
+/** When the project already needs Bun, install its Bun and npm packages together. */
+export function localInstallPlan(
+  services: GeneratedService[],
+): Array<{ dir: string; install: string }> {
+  const installs = services.flatMap(({ dir, install }) => (install ? [{ dir, install }] : []));
+  if (!installs.some(({ install }) => install === "bun install")) return installs;
+  return [
+    { dir: ".", install: "bun install" },
+    ...installs.filter(({ install }) => install !== "bun install" && install !== "npm install"),
+  ];
+}
+
 /** The first port a starter's services declare, so the next steps can say where to look. */
 export function firstPort(projectDir: string): number | undefined {
   let entries: string[] = [];
@@ -165,8 +190,8 @@ export function nextSteps(
   const open = whereToOpen(services);
   return [
     `cd ${answers.name}`,
-    ...services.flatMap((service) =>
-      service.install ? [`(cd ${service.dir} && ${service.install})`] : [],
+    ...localInstallPlan(services).map(({ dir, install }) =>
+      dir === "." ? install : `(cd ${dir} && ${install})`,
     ),
     services.length === 1 ? "flisk up        # starts it" : "flisk up        # starts both",
     ...(open ? [open] : []),

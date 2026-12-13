@@ -102,7 +102,7 @@ export function checkTiltInstances(
   } catch {
     return {
       name: "Tilt processes",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Could not list processes",
     };
@@ -122,7 +122,7 @@ export function checkTiltInstances(
     const list = others.map((p) => `${p.root} (pid ${p.pid})`).join(", ");
     return {
       name: "Tilt processes",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: `Another project's Tilt is running: ${list}`,
       fix: "flisk up will use the next free Tilt UI port (10351, ...). If it is a leftover, run flisk down in that project",

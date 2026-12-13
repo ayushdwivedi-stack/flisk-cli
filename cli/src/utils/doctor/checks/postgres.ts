@@ -39,7 +39,7 @@ export function checkSharedPlatformPostgres(
   if (!isDatabaseCapabilityEnabled(projectRoot, options)) {
     return {
       name: "Shared platform Postgres",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Database capability is disabled; shared platform Postgres check skipped",
     };
@@ -71,14 +71,20 @@ export function checkSharedPlatformPostgres(
   }
 
   if (!evaluation.willStart) {
+    if (focusWarning) {
+      return {
+        name: "Shared platform Postgres",
+        didPass: true,
+        isWarning: true,
+        message: focusWarning.trim(),
+      };
+    }
     return {
       name: "Shared platform Postgres",
-      didPass: true,
-      isWarning: Boolean(focusWarning),
-      isSkipped: !focusWarning,
-      message: focusWarning
-        ? focusWarning.trim()
-        : "Shared platform Postgres will not start: database-management is off and no resource depends on postgres or database-management.",
+      didPass: null,
+      isSkipped: true,
+      message:
+        "Shared platform Postgres will not start: database-management is off and no resource depends on postgres or database-management.",
     };
   }
 
@@ -112,7 +118,7 @@ const POSTGRES_AUTH_FAILED = /password authentication failed/i;
 const SAFE_NAME = /^[A-Za-z0-9_]+$/;
 
 function postgresCredentialsSkipped(message: string): CheckResult {
-  return { name: POSTGRES_CREDENTIALS_CHECK, didPass: true, isSkipped: true, message };
+  return { name: POSTGRES_CREDENTIALS_CHECK, didPass: null, isSkipped: true, message };
 }
 
 /**

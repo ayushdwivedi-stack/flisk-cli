@@ -16,7 +16,7 @@ name="${1:?usage: verify-byo-flisk.sh <name> [health-path]}"
 health="${2:-/health}"
 root="$(cd "$(dirname "$0")/../../../.." && pwd)"
 src="$root/examples/byo/$name"
-[ -d "$src" ] || { echo "no such example: $src" >&2; exit 2; }
+[[ -d "$src" ]] || { echo "no such example: $src" >&2; exit 2; }
 
 # Truncate the name, not the PID: a long example name would otherwise cut the PID off, so every run reuses one project and its Postgres volume.
 base="svc${name//[^a-z0-9]/}"
@@ -57,13 +57,13 @@ url="http://127.0.0.1:$http_port/api/$proj$health"
 status=000
 for _ in $(seq 1 "${VERIFY_WAIT_SECONDS:-600}"); do
   status="$(curl -s -o /dev/null -m 3 -w '%{http_code}' -H "Host: api.$proj.localhost" "$url" || true)"
-  [ "$status" = "200" ] && break
+  [[ "$status" = "200" ]] && break
   sleep 1
 done
 
-if [ "$status" = "200" ]; then
+if [[ "$status" = "200" ]]; then
   # The cold start for stacklytics: `flisk up` started -> first 200 through Traefik (run.sh reads the file, #4025).
-  [ -z "${BYO_COLD_START_FILE:-}" ] || echo $(( $(node -p 'Date.now()') - up_t0 )) >"$BYO_COLD_START_FILE"
+  [[ -z "${BYO_COLD_START_FILE:-}" ]] || echo $(( $(node -p 'Date.now()') - up_t0 )) >"$BYO_COLD_START_FILE"
   echo "PASS $name: through flisk up and Traefik, GET /api/$proj$health -> 200 ($(curl -s -m 3 -H "Host: api.$proj.localhost" "$url" | head -c 80))"
 else
   echo "FAIL $name: GET /api/$proj$health -> $status" >&2

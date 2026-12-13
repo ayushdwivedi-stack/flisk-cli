@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { execFileSync, spawn } from "node:child_process";
 import chalk from "chalk";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { readProjectConfig } from "../generator/template-engine.js";
 import { attachNoPositionalHint } from "../utils/command-helpers.js";
 import { getCheckoutDomain, getStackEmoji } from "../utils/constants.js";
@@ -15,14 +15,13 @@ import { createMachineEnvelope, writeMachineError } from "../utils/machine-outpu
 import { nativeServiceStates } from "../utils/native-runtime.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { findProjectRoot } from "../utils/paths.js";
-import { checkPortStatus } from "../utils/port-assignment.js";
 import { DEFAULT_PROJECT_NAME, readProjectNameOrUndefined } from "../utils/project-reader.js";
 import { addProjectOption } from "../utils/project-resolution.js";
 import { relativeResourceFolder } from "../utils/resource-relative-path.js";
 import { isRoutableService, isWebUiBringYourOwn, resolveServicePath, resolveServiceUrl, withTrailingSlash, } from "../utils/service-urls.js";
 import { stackExists } from "../utils/services.js";
 import { buildServicePorts } from "../utils/status-ports.js";
-import { isValidPort, sanitizeForShell } from "../utils/validation.js";
+import { sanitizeForShell } from "../utils/validation.js";
 import { findOnPath } from "../utils/which.js";
 export { withTrailingSlash };
 function execSafe(command, args, options = {}) {
@@ -160,7 +159,7 @@ export function determineDefaultDomain(dockerUp = true, report = (message) => co
     }
     return "localhost";
 }
-export async function checkServiceStatus(serviceName, port, url, report = reportStatusWarning) {
+export async function checkServiceStatus(serviceName, _port, url, report = reportStatusWarning) {
     if (url) {
         let validUrl;
         try {
@@ -175,23 +174,10 @@ export async function checkServiceStatus(serviceName, port, url, report = report
             return "stopped";
         }
         const httpStatus = await checkHttpStatus(validUrl.toString(), report);
-        // When the probe could not run, fall through to the port and Docker checks below.
+        // When the probe could not run, fall through to the Docker container check below.
+        // A bare localhost port probe cannot distinguish Flisk's container from an unrelated listener (#694).
         if (httpStatus !== "unavailable")
             return httpStatus;
-    }
-    if (port && isValidPort(port)) {
-        const portStatus = await checkPortStatus(port);
-        if (portStatus === "running") {
-            return "running";
-        }
-        if (portStatus === "unknown") {
-            report({
-                kind: "port",
-                message: process.platform === "win32"
-                    ? `Could not check port ${port} with the Windows TCP probe`
-                    : `Could not check port ${port} (port probe unavailable)`,
-            });
-        }
     }
     try {
         const containerName = sanitizeForShell(serviceName);
@@ -252,9 +238,12 @@ export const networksCommand = addProjectOption(attachNoPositionalHint(new Comma
     .alias("urls")
     .alias("traefik")
     .option("-s, --stack <stack>", "Filter by stack name")
-    .option("--json", "Output a versioned JSON response")
-    .option("--json-legacy", "Output the legacy JSON array (deprecated)")
-    .option("--raw", "Output raw URLs only")
+    .addOption(new Option("--json", "Output a versioned JSON response").conflicts(["jsonLegacy", "raw"]))
+    .addOption(new Option("--json-legacy", "Output the legacy JSON array (deprecated)").conflicts([
+    "json",
+    "raw",
+]))
+    .addOption(new Option("--raw", "Output raw URLs only").conflicts(["json", "jsonLegacy"]))
     .addHelpText("after", "\nExamples:\n  flisk networks\n  flisk networks --stack shop\n  flisk networks --raw\n  flisk networks --json")
     .action(async (options) => {
     const action = async () => {
@@ -263,7 +252,7 @@ export const networksCommand = addProjectOption(attachNoPositionalHint(new Comma
             throw errorFactories.notInProject();
         }
         const discovery = createDiscoveryContext();
-        if (options.stack && !stackExists(options.stack, discovery.resources)) {
+        if (options.stack !== undefined && !stackExists(options.stack, discovery.resources)) {
             const error = errorFactories.stackNotFound(options.stack, discovery.stackNames);
             if (options.json || options.jsonLegacy)
                 throw error;
@@ -417,7 +406,9 @@ export const networksCommand = addProjectOption(attachNoPositionalHint(new Comma
                 const statusSymbol = getStatusIcon(service.status);
                 const statusEmoji = colorizeByStatus(statusSymbol, service.status);
                 const namePart = formatPadded(service.name, 22);
-                const urlPart = service.status === "running"
+                // Only an http(s) address opens in a browser; a database's host:port is shown plain.
+                const browserUrl = /^https?:\/\//.test(service.url);
+                const urlPart = service.status === "running" && browserUrl
                     ? chalk.cyan.underline(service.url)
                     : chalk.gray(service.url); // Gray out URL if stopped
                 const statusLabel = service.status !== "running" ? chalk.gray(` [${service.status}]`) : "";
@@ -429,7 +420,9 @@ export const networksCommand = addProjectOption(attachNoPositionalHint(new Comma
         }
         console.log();
         console.log(chalk.gray(formatBoxLine("─", DEFAULT_BOX_WIDTH - 2)));
-        console.log(chalk.gray("🖱️  Click any URL above to open in browser"));
+        if (filteredServices.some((service) => /^https?:\/\//.test(service.url))) {
+            console.log(chalk.gray("🖱️  Click any URL above to open in browser"));
+        }
         console.log(chalk.gray("📊 Status: ") +
             chalk.green("✓ Running") +
             " | " +

@@ -18,6 +18,8 @@ export interface ResourceFeature {
     category?: "core" | "optional" | "premium";
 }
 export declare const RESOURCE_FEATURES: Record<string, ResourceFeature>;
+/** The names `flisk resource --feature` accepts; each one it is given is written to service.json featuresEnabled. */
+export declare const RESOURCE_COMMAND_FEATURES: readonly ["prisma", "drizzle", "ddd"];
 /**
  * Get default features for a resource type
  */

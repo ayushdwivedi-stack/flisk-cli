@@ -132,7 +132,7 @@ describe("local overrides in command output", () => {
     });
 
     const json = runFlisk(["config", "verify", "--json"], { cwd: root });
-    expect(json.status).toBe(0);
+    expect(json.status).toBe(1);
     const data = parseEnvelope(json.stdout).data as {
       valid: boolean;
       errors: unknown[];
@@ -140,15 +140,15 @@ describe("local overrides in command output", () => {
       overrides: unknown[];
       overrideErrors: string[];
     };
-    expect(data.valid).toBe(true);
-    expect(data.errors).toEqual([]);
+    expect(data.valid).toBe(false);
+    expect(data.errors[0]).toMatch(/service\.local\.json: invalid JSON/);
     expect(data.diffs).toEqual([]);
     expect(data.overrides).toEqual([]);
     expect(data.overrideErrors[0]).toMatch(/service\.local\.json: invalid JSON/);
 
     const text = runFlisk(["config", "verify"], { cwd: root });
-    expect(text.status).toBe(0);
-    expect(text.stdout).toContain("All files are in sync!");
+    expect(text.status).toBe(1);
+    expect(text.stdout).not.toContain("All files are in sync!");
   });
 
   it("uses the local port in native status --json addresses", () => {
@@ -332,13 +332,13 @@ describe("local overrides in command output", () => {
     });
 
     const result = runFlisk(["config", "verify", "--json"], { cwd: root });
-    expect(result.status).toBe(0);
+    expect(result.status).toBe(1);
     const data = parseEnvelope(result.stdout).data as {
       valid: boolean;
       overrides: Array<{ service: string; field: string }>;
       overrideErrors: string[];
     };
-    expect(data.valid).toBe(true);
+    expect(data.valid).toBe(false);
     expect(data.overrides).toEqual([{ service: "api", field: "port" }]);
     expect(data.overrideErrors).toHaveLength(2);
   });

@@ -69,7 +69,7 @@ beforeEach(() => {
   });
   probes.checkDockerVersions.mockResolvedValue({
     name: "Docker Versions",
-    didPass: true,
+    didPass: null,
     isSkipped: true,
     message: "Could not read Docker Engine/Compose versions - skipped version check",
   });
@@ -124,7 +124,7 @@ describe("cold preflight scope", () => {
     await expect(assertMachineReadyOrExit({ scope: "runtime" })).rejects.toThrow("process.exit(1)");
 
     const output = errorOutput();
-    expect(output).toContain("Cold start blocked");
+    expect(output).toContain("Docker daemon is not running. Flisk cannot start containers.");
     expect(output).toContain("FAIL docker  Docker daemon is not running");
     expect(output).toContain(
       "Start Docker Desktop, OrbStack, Colima, or Kiri, then retry: flisk doctor",

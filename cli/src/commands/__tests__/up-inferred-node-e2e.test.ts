@@ -150,6 +150,7 @@ http.createServer((_q, s) => s.end("ok")).listen(process.env.PORT, () => console
     expect(down.data).toEqual({
       ok: true,
       runtime: "native",
+      idle: false,
       inferred: true,
       stopped: ["plain-node"],
     });

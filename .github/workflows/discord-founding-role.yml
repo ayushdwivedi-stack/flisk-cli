@@ -1,15 +1,29 @@
 name: 🤖 BOT | Community | Discord founding role
 
 # Gives a numbered badge and role to anyone who posts a merged PR link in
-# #start-here, and replies with it. Seat numbers live in one tracking issue. Discord has no webhook for new messages, so
-# this polls. Once an hour it also syncs each seat holder's tier and belt roles.
-# It runs from the default branch and never reads PR code; PR links and message
-# text are only passed to the Discord and GitHub APIs.
+# #start-here, and replies with it. Seat numbers live in one tracking issue.
+# Discord has no webhook for new messages, so this workflow polls.
+#
+# Cadence & dispatch source (#238):
+# - Triggered every 15 minutes via workflow_dispatch (4 runs/hour, 96 runs/day)
+#   by the Cloudflare Worker in workers/discord-bot-trigger/
+#   (flisk-discord-bot-trigger, crons = ["*/15 * * * *"] in wrangler.toml,
+#   maintained by the repository maintainers).
+# - 3 runs/hour pass claims_only=true (new seat claims only); 1 run/hour
+#   (the minute :30 UTC run) passes claims_only=false to also sync each seat
+#   holder's tier and belt roles.
+# - Runner usage: GitHub rounds each job up to a whole minute, so 96 billed minutes/day.
+# - GitHub's own schedule trigger (cron: "17 * * * *") was removed because it
+#   did not fire reliably (0 scheduled runs observed) and is superseded by the
+#   Cloudflare Worker's hourly claims_only=false dispatch.
+# - Manual dispatch ("Run workflow") works with claims_only defaulting to false.
+# - Actions tab tip: this bot accounts for ~90% of recent workflow runs; filter
+#   the Actions tab by workflow (for example ci.yml or gel.yml) to inspect CI runs.
+#
+# Security: runs from the default branch and never reads PR code; PR links and
+# message text are only passed to the Discord and GitHub APIs.
 
 on:
-  schedule:
-    - cron: "17 * * * *"
-  # Once an hour. GitHub can start a scheduled run late. Run it by hand to answer sooner.
   workflow_dispatch:
     inputs:
       claims_only:
@@ -44,7 +58,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       # One job, so a sync can never overwrite the seats a grant is saving.
       - name: Sync tier and belt roles
-        if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.claims_only != true) || github.event.schedule == '17 * * * *') }}
+        if: ${{ !cancelled() && inputs.claims_only != true }}
         run: node scripts/discord-founding-role.mjs sync-levels
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}

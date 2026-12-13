@@ -17,8 +17,8 @@ NC='\033[0m' # No Color
 
 # Directories to scan
 CLI_DIR="cli/src"
-DISCOVERY_DIR="discovery"
-ENGINE_DIR="engine"
+DISCOVERY_DIR="runtime/discovery"
+ENGINE_DIR="runtime/engine"
 
 # File extensions to scan
 TS_EXTENSIONS="*.ts *.tsx"
@@ -63,7 +63,7 @@ scan_directory() {
         while IFS= read -r file; do
             if [[ -n "$file" ]]; then
                 local findings
-                findings=$(grep -n -E "${MARKERS}" "$file" 2>/dev/null || true)
+                findings=$(grep -nwE "${MARKERS}" "$file" 2>/dev/null || true)
                 if [ -n "$findings" ]; then
                     {
                         echo "$file"

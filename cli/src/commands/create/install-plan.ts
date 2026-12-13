@@ -35,6 +35,7 @@ import {
   commandFailureTail,
   type GeneratedService,
   installFailureSuggestions,
+  localInstallPlan,
   nextSteps,
   recoveryMessage,
   whereToOpen,
@@ -196,16 +197,19 @@ export function dryRunResult(
   if (options.start && !answers.starter) {
     console.log("\nAfter scaffolding:");
     if (answers.runtime === "local") {
-      const installs: Array<{ dir: string; command: string }> = [];
-      if (answers.frontend) installs.push({ dir: LOCAL_FRONTEND_DIR, command: "npm install" });
+      const installs: GeneratedService[] = [];
+      if (answers.frontend) {
+        installs.push({ dir: LOCAL_FRONTEND_DIR, install: "npm install", run: "" });
+      }
       if (answers.backend) {
         const command = localBackendInstall(answers.backend.language);
-        if (command) installs.push({ dir: LOCAL_BACKEND_DIR, command });
+        if (command) installs.push({ dir: LOCAL_BACKEND_DIR, install: command, run: "" });
       }
-      for (const { dir, command } of installs) {
-        const program = splitCommand(command)[0];
+      for (const { dir, install } of localInstallPlan(installs)) {
+        const program = splitCommand(install)[0];
         const missing = program && !findOnPath(program) ? ` (missing: ${program})` : "";
-        console.log(`(cd ./${answers.name}/${dir} && ${command})${missing}`);
+        const folder = dir === "." ? `./${answers.name}` : `./${answers.name}/${dir}`;
+        console.log(`(cd ${folder} && ${install})${missing}`);
       }
       console.log(`(cd ./${answers.name} && flisk up)`);
     } else {
@@ -372,8 +376,7 @@ export async function installServices(
   if (answers.runtime === "local") {
     // npm falls back to the default language's package manager when it is missing; the others
     // run exactly as the generator printed them.
-    for (const service of services) {
-      if (!service.install) continue;
+    for (const service of localInstallPlan(services)) {
       const words = splitCommand(service.install);
       const wanted = words[0] ?? "npm";
       const program =

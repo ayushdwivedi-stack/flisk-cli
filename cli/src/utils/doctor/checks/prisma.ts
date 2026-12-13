@@ -94,7 +94,7 @@ export function checkPrismaConsistency(
     return findings.length === 0
       ? {
           name: "Prisma 7 consistency",
-          didPass: true,
+          didPass: null,
           isSkipped: true,
           message: "No resources enable Prisma; Prisma consistency checks were skipped",
         }

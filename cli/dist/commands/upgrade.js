@@ -13,7 +13,7 @@ import { PACKAGE_JSON } from "../utils/constants.js";
 import { FliskError, getErrorMessage, logVerbose, showErrorAndExit } from "../utils/errors.js";
 import { showCancelled } from "../utils/formatting.js";
 import { fliskInstallCommand } from "../utils/install-commands.js";
-import { fetchRegistryVersion } from "../utils/latest-version.js";
+import { fetchRegistryVersion, isOlderVersion } from "../utils/latest-version.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
 import { getPackageVersion } from "../utils/paths.js";
 import { binaryAssetName, executableName, isWindows } from "../utils/platform.js";
@@ -60,11 +60,11 @@ export function classifyRunningInstall(execPath, scriptPath, platformName = proc
     if (runningName === "flisk" || runningName === "flisk.exe") {
         return { method: managedMethodForPath(execPath) ?? "binary", path: execPath };
     }
-    if (runningName === "node" || runningName === "node.exe") {
-        const normalizedScriptPath = scriptPath.toLowerCase();
-        if (normalizedScriptPath.includes("node_modules") || normalizedScriptPath.includes(".npm")) {
-            return { method: "npm", path: scriptPath };
-        }
+    // The process that runs flisk.js is the install to upgrade, not whichever flisk is first on PATH (#275).
+    if (["node", "node.exe", "bun", "bun.exe"].includes(runningName)) {
+        const packageManager = packageManagerForPath(scriptPath.toLowerCase());
+        if (packageManager)
+            return { method: packageManager, path: scriptPath };
     }
     return null;
 }
@@ -85,7 +85,16 @@ function packageManagerForPath(path) {
 /** @internal Exported for unit tests only; not part of the package API. */
 export function detectInstallation() {
     const runningPath = process.execPath;
-    const runningInstall = classifyRunningInstall(runningPath, process.argv[1] ?? "");
+    // Resolve links so a checkout linked into ~/.bun/bin is not mistaken for a Bun package install.
+    let scriptPath = process.argv[1] ?? "";
+    try {
+        if (scriptPath)
+            scriptPath = realpathSync(scriptPath);
+    }
+    catch (err) {
+        logVerbose("Could not resolve the running script path", err);
+    }
+    const runningInstall = classifyRunningInstall(runningPath, scriptPath);
     if (runningInstall)
         return runningInstall;
     try {
@@ -173,6 +182,41 @@ export function detectAllInstallations() {
     return [...unique.values()];
 }
 const BINARY_RELEASE_REPO = "flisk-sh/releases";
+function upgradeChannelFor(installInfo) {
+    if (installInfo.method === "binary" && installInfo.path)
+        return "binary";
+    if (installInfo.method === "git" && installInfo.path)
+        return "git";
+    return "npm";
+}
+function formatChannelLabel(channel) {
+    switch (channel) {
+        case "binary":
+            return `binary (${BINARY_RELEASE_REPO})`;
+        case "git":
+            return "git (origin)";
+        case "npm":
+            return "npm (@flisk-sh/flisk)";
+    }
+}
+function normalizeReleaseVersion(tag) {
+    return tag.replace(/^v/, "").split("-")[0] ?? tag;
+}
+/** Best-effort lookup of the newest published npm version for comparing against the binary channel. */
+async function getBestEffortNpmVersion() {
+    try {
+        const version = (await fetchRegistryVersion(AbortSignal.timeout(5_000))).trim();
+        return /^\d+\.\d+\.\d+$/.test(version) ? version : null;
+    }
+    catch (err) {
+        logVerbose("Best-effort npm version lookup failed", err);
+        return null;
+    }
+}
+function logBinaryChannelLag(latestBinaryVersion, latestNpmVersion) {
+    console.log(chalk.yellow(`   Note: ${latestNpmVersion} is published on npm (@flisk-sh/flisk), but has no binary in ${BINARY_RELEASE_REPO} yet.`));
+    console.log(chalk.gray(`   Latest binary (${BINARY_RELEASE_REPO}): ${latestBinaryVersion}; latest npm (@flisk-sh/flisk): ${latestNpmVersion}`));
+}
 const ENGINE_ASSET_NAME = "flisk-cli-engine.tar.gz";
 const CHECKSUMS_ASSET_NAME = "checksums.txt";
 const CHECKSUMS_BUNDLE_ASSET_NAME = `${CHECKSUMS_ASSET_NAME}.sigstore.json`;
@@ -627,7 +671,7 @@ export async function upgradeViaBun() {
     }
 }
 /** @internal Exported for unit tests only; not part of the package API. */
-export async function upgradeAllInstallations(dryRun) {
+export async function upgradeAllInstallations(dryRun, force = false) {
     const installations = detectAllInstallations();
     if (!installations.length) {
         console.error(chalk.red("Could not find any Flisk installations on PATH."));
@@ -672,6 +716,9 @@ export async function upgradeAllInstallations(dryRun) {
             catch { }
             if (current === latest) {
                 console.log(chalk.green(`\n${install.path} is already current (${current}).`));
+            }
+            else if (!force && latest && isChannelBehind(current, latest)) {
+                console.log(chalk.green(`\n${install.path} (${current}) is newer than the latest release (${latest}).`));
             }
             else {
                 console.log(chalk.cyan(`\nUpdating ${install.path} (${current || "unknown"} → ${latest})`));
@@ -800,11 +847,40 @@ export async function upgradeViaGit(path) {
         return false;
     }
 }
+/** True when `latest` is a plain x.y.z version strictly older than `current`, so applying it would downgrade (#275). */
+function isChannelBehind(current, latest) {
+    return isOlderVersion(latest, current);
+}
+function logAheadOfChannel(current, channel, latest) {
+    console.log(chalk.green(`\n✅ You are on ${current}; the ${channel} channel's latest is ${latest} (older). Nothing to do.`));
+    console.log(chalk.gray("   Tip: Use --force to install the channel's version anyway"));
+}
+/**
+ * Prints the upgrade/no-op message for a channel and returns true when the
+ * caller should stop because the running version is ahead of the channel (#275).
+ */
+function reportChannelVersionChoice(current, latest, channel, force) {
+    if (isChannelBehind(current, latest) && !force) {
+        logAheadOfChannel(current, channel, latest);
+        return true;
+    }
+    if (latest !== current && !isChannelBehind(current, latest)) {
+        console.log(chalk.yellow(`\n⬆️  Upgrade available: ${current} → ${latest}`));
+    }
+    else if (force) {
+        console.log(chalk.yellow(`\n🔄 Force upgrade requested (currently ${current})`));
+    }
+    return false;
+}
 async function resolveUpgradeDryRunVersion(installInfo, currentVersion) {
     if (installInfo.method === "binary" && installInfo.path) {
-        const release = await getLatestBinaryRelease();
+        const hasBinaryAsset = Boolean(binaryAssetName());
+        const [release, latestNpmVersion] = await Promise.all([
+            getLatestBinaryRelease(),
+            hasBinaryAsset ? getBestEffortNpmVersion() : Promise.resolve(null),
+        ]);
         if (!release) {
-            if (binaryAssetName()) {
+            if (hasBinaryAsset) {
                 throw new FliskError("Could not look up the latest Flisk binary release.", [
                     "Check your network connection and retry: flisk upgrade --dry-run --json",
                     "Or install manually: npm install -g @flisk-sh/flisk@latest",
@@ -818,8 +894,15 @@ async function resolveUpgradeDryRunVersion(installInfo, currentVersion) {
             }
             throw new FliskError(`Unsupported OS: Flisk does not support this OS: ${process.platform}. Supported: linux, darwin, win32.`, ["Install via npm install -g @flisk-sh/flisk@latest"]);
         }
-        const latestVersion = release.tag.replace(/^v/, "").split("-")[0] ?? release.tag;
-        return { latestVersion, upgradeAvailable: latestVersion !== currentVersion };
+        const latestVersion = normalizeReleaseVersion(release.tag);
+        return {
+            latestVersion,
+            upgradeAvailable: latestVersion !== currentVersion && !isChannelBehind(currentVersion, latestVersion),
+            aheadOfChannel: isChannelBehind(currentVersion, latestVersion),
+            channel: "binary",
+            latestBinaryVersion: latestVersion,
+            latestNpmVersion,
+        };
     }
     if (installInfo.method === "git" && installInfo.path) {
         const gitPath = installInfo.path;
@@ -835,7 +918,7 @@ async function resolveUpgradeDryRunVersion(installInfo, currentVersion) {
                 encoding: "utf-8",
             }).trim();
             const latestVersion = remoteHash.substring(0, 7);
-            return { latestVersion, upgradeAvailable: localHash !== remoteHash };
+            return { latestVersion, upgradeAvailable: localHash !== remoteHash, channel: "git" };
         }
         catch (err) {
             logVerbose("Git remote check failed", err);
@@ -855,7 +938,12 @@ async function resolveUpgradeDryRunVersion(installInfo, currentVersion) {
             "For Bun: bun install -g @flisk-sh/flisk@latest",
         ]);
     }
-    return { latestVersion, upgradeAvailable: latestVersion !== currentVersion };
+    return {
+        latestVersion,
+        upgradeAvailable: latestVersion !== currentVersion && !isChannelBehind(currentVersion, latestVersion),
+        aheadOfChannel: isChannelBehind(currentVersion, latestVersion),
+        channel: "npm",
+    };
 }
 async function runUpgradeJson(options) {
     if (!options.dryRun) {
@@ -892,12 +980,19 @@ async function runUpgradeJson(options) {
             ? [{ method: installInfo.method, path: installInfo.path }]
             : [];
     }
+    const channel = upgradeChannelFor(effective);
     let latestVersion = null;
     let upgradeAvailable = false;
+    let aheadOfChannel = false;
+    let latestBinaryVersion = channel === "binary" ? null : undefined;
+    let latestNpmVersion = channel === "binary" ? null : undefined;
     try {
         const resolved = await resolveUpgradeDryRunVersion(effective, currentVersion);
         latestVersion = resolved.latestVersion;
         upgradeAvailable = resolved.upgradeAvailable;
+        aheadOfChannel = resolved.aheadOfChannel === true;
+        latestBinaryVersion = resolved.latestBinaryVersion;
+        latestNpmVersion = resolved.latestNpmVersion;
     }
     catch (err) {
         if (!options.all)
@@ -909,6 +1004,14 @@ async function runUpgradeJson(options) {
         currentVersion,
         latestVersion,
         upgradeAvailable,
+        ...(aheadOfChannel ? { aheadOfChannel } : {}),
+        channel,
+        ...(channel === "binary"
+            ? {
+                latestBinaryVersion: latestBinaryVersion ?? null,
+                latestNpmVersion: latestNpmVersion ?? null,
+            }
+            : {}),
         method: effective.method,
         path: effective.path ?? null,
         installations,
@@ -952,7 +1055,7 @@ export function createUpgradeCommand() {
                     process.exit(0);
                 }
             }
-            const success = await upgradeAllInstallations(options.dryRun);
+            const success = await upgradeAllInstallations(options.dryRun, options.force);
             if (!success)
                 process.exit(1);
             return;
@@ -987,7 +1090,13 @@ export function createUpgradeCommand() {
                 });
             }
             console.log(chalk.blue("📦 Standalone binary installation detected"));
-            binaryRelease = await getLatestBinaryRelease();
+            console.log(chalk.gray(`Release channel: ${formatChannelLabel("binary")}`));
+            const hasBinaryAsset = Boolean(binaryAssetName());
+            const [fetchedRelease, latestNpmVersion] = await Promise.all([
+                getLatestBinaryRelease(),
+                hasBinaryAsset ? getBestEffortNpmVersion() : Promise.resolve(null),
+            ]);
+            binaryRelease = fetchedRelease;
             if (!binaryRelease) {
                 if (process.platform === "win32" && process.arch === "arm64") {
                     showErrorAndExit("Flisk Windows v1 supports AMD64 only. Use WSL2 Ubuntu or a 64-bit Intel/AMD PC.");
@@ -997,21 +1106,30 @@ export function createUpgradeCommand() {
                 }
                 showErrorAndExit(`Unsupported OS: Flisk does not support this OS: ${process.platform}. Supported: linux, darwin, win32.`);
             }
-            latestVersion = binaryRelease.tag.replace(/^v/, "").split("-")[0] ?? binaryRelease.tag;
+            latestVersion = normalizeReleaseVersion(binaryRelease.tag);
+            const npmAhead = latestNpmVersion !== null && isOlderVersion(latestVersion, latestNpmVersion);
             if (latestVersion === currentVersion && !options.force) {
-                console.log(chalk.green("\n✅ You are already on the latest version!"));
-                console.log(chalk.gray(`   ${currentVersion} (current) = ${latestVersion} (latest)`));
+                if (npmAhead && latestNpmVersion) {
+                    console.log(chalk.yellow(`\n⚠️  You are on the latest binary release (${currentVersion}), but ${latestNpmVersion} has no binary yet.`));
+                    logBinaryChannelLag(latestVersion, latestNpmVersion);
+                    console.log(chalk.gray("   Wait for the binary release to publish, or install via npm: npm install -g @flisk-sh/flisk@latest"));
+                }
+                else {
+                    console.log(chalk.green("\n✅ You are already on the latest version!"));
+                    console.log(chalk.gray(`   ${currentVersion} (current) = ${latestVersion} (latest)`));
+                }
                 process.exit(0);
             }
-            if (latestVersion !== currentVersion) {
-                console.log(chalk.yellow(`\n⬆️  Upgrade available: ${currentVersion} → ${latestVersion}`));
+            if (reportChannelVersionChoice(currentVersion, latestVersion, "binary", options.force)) {
+                process.exit(0);
             }
-            else if (options.force) {
-                console.log(chalk.yellow(`\n🔄 Force upgrade requested (currently ${currentVersion})`));
+            if (npmAhead && latestNpmVersion) {
+                logBinaryChannelLag(latestVersion, latestNpmVersion);
             }
         }
         else if (installInfo.method === "git" && installInfo.path) {
             console.log(chalk.blue("📦 Git installation detected - will update from origin's default branch"));
+            console.log(chalk.gray(`Release channel: ${formatChannelLabel("git")}`));
             try {
                 execFileSync("git", ["fetch", "origin"], { cwd: installInfo.path, stdio: "pipe" });
                 const localHash = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -1045,6 +1163,7 @@ export function createUpgradeCommand() {
             }
         }
         else {
+            console.log(chalk.gray(`Release channel: ${formatChannelLabel("npm")}`));
             latestVersion = await getLatestVersion();
             if (!latestVersion) {
                 showErrorAndExit("Could not determine latest version");
@@ -1054,17 +1173,15 @@ export function createUpgradeCommand() {
                 console.log(chalk.gray(`   ${currentVersion} (current) = ${latestVersion} (latest)`));
                 process.exit(0);
             }
-            if (currentVersion !== latestVersion) {
-                console.log(chalk.yellow(`\n⬆️  Upgrade available: ${currentVersion} → ${latestVersion}`));
-            }
-            else if (options.force) {
-                console.log(chalk.yellow(`\n🔄 Force upgrade requested (currently ${currentVersion})`));
+            if (reportChannelVersionChoice(currentVersion, latestVersion, "npm", options.force)) {
+                process.exit(0);
             }
         }
         // The plan is a method and action list, not the standard pair, so it supplies its own printer.
         if (handleDryRun(options, "", "", () => {
             console.log(chalk.blue("\n📋 Dry run mode - would perform:"));
             console.log(chalk.gray(`   Method: ${installInfo.method}`));
+            console.log(chalk.gray(`   Channel: ${formatChannelLabel(upgradeChannelFor(installInfo))}`));
             if (installInfo.path) {
                 console.log(chalk.gray(`   Path: ${installInfo.path}`));
             }

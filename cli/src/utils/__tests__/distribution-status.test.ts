@@ -135,4 +135,22 @@ describe("formatStatusGrid", () => {
     );
     expect(lines.filter((l) => l.startsWith("|"))).toHaveLength(grid.channels.length + 2);
   });
+
+  it("shows infrastructure as n/a in every channel, even for entries from an older distribution.json (#532)", () => {
+    const resources = [
+      makeResource("m1", "mcp"),
+      makeResource("mysql", "bring-your-own", { framework: "mysql", image: "mysql:8.4" }),
+    ];
+    const grid = buildStatusGrid(
+      dist({
+        m1: { channels: { npm: { status: "live" } } },
+        mysql: { channels: { toolradar: { status: "todo" }, npm: { status: "todo" } } },
+      }),
+      resources,
+    );
+    for (const channel of grid.channels) {
+      expect(channel.cells.mysql).toEqual({ status: "n/a" });
+    }
+    expect(grid.channels.find((c) => c.id === "npm")?.cells.m1).toEqual({ status: "live" });
+  });
 });

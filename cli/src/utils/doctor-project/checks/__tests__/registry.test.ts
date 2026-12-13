@@ -69,7 +69,7 @@ describe("doctor-project check registry", () => {
       const result = (check as () => CheckResult)();
       expect(typeof result.name, name).toBe("string");
       expect(result.name.length, name).toBeGreaterThan(0);
-      expect(typeof result.didPass, name).toBe("boolean");
+      expect(result.didPass === null || typeof result.didPass === "boolean", name).toBe(true);
       expect(typeof result.message, name).toBe("string");
       expect(JSON.parse(JSON.stringify(result)), name).toEqual(result);
     }

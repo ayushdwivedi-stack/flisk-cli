@@ -44,6 +44,11 @@ export function isValidCursor(value: string): boolean {
   return /^\d+$/.test(value) && Number.isSafeInteger(Number(value));
 }
 
+/** True when `value` is an all-digit integer above `Number.MAX_SAFE_INTEGER`. */
+export function isOutOfRangeCursor(value: string): boolean {
+  return /^\d+$/.test(value) && !Number.isSafeInteger(Number(value));
+}
+
 /** FNV-1a: small, deterministic, and enough to give two lines in one millisecond different positions. */
 function fingerprint(line: CursorLine): number {
   const key = [line.time, line.resource, line.level, line.source, line.text].join("\u0000");

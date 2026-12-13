@@ -233,7 +233,7 @@ export function checkCodingAgents(options: CodingAgentCheckOptions = {}): CheckR
   if (platform === "win32") {
     return {
       name: CHECK_NAME,
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Coding-agent scan needs ps/lsof and is skipped on Windows",
     };

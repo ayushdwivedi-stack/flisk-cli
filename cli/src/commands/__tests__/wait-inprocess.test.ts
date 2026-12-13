@@ -19,6 +19,8 @@ const discovery = vi.hoisted(() => ({
 const project = vi.hoisted(() => ({ resolveCommandProject: vi.fn((): string => "/project") }));
 const nativeService = vi.hoisted(() => ({ isNativeProject: vi.fn(() => true) }));
 const native = vi.hoisted(() => ({
+  readNativeRunState: vi.fn<() => { pid: number } | null>(),
+  isProcessAlive: vi.fn(() => true),
   nativeServiceStates: vi.fn(
     (_root: string, _services: readonly string[]): Record<string, ServiceRuntimeState> => ({}),
   ),
@@ -76,6 +78,7 @@ describe("flisk wait (in-process)", () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "flisk-wait-inprocess-")));
     project.resolveCommandProject.mockReturnValue(root);
     nativeService.isNativeProject.mockReturnValue(true);
+    native.readNativeRunState.mockReturnValue({ pid: 123 });
     discovery.createDiscoveryContext.mockReturnValue({
       resources: [makeResource("api", "backend"), makeResource("web", "backend")],
     });
@@ -84,6 +87,20 @@ describe("flisk wait (in-process)", () => {
       web: { status: "ready" },
     });
     waitLogs.fetchUnhealthyReport.mockResolvedValue({ lines: [], unhealthy: [] });
+  });
+
+  it("reports an idle local project without polling or reading old logs", async () => {
+    native.readNativeRunState.mockReturnValue(null);
+    native.nativeServiceStates.mockReturnValue({
+      api: { status: "stopped" },
+      web: { status: "stopped" },
+    });
+    const run = await runWait(["--timeout=1", "--json"]);
+    expect(run.status).toBe(1);
+    expect(parseEnvelope(run.stdout).errors[0].code).toBe("SERVICES_NOT_RUNNING");
+    expect(run.stderr).toContain("Start them with: flisk up");
+    expect(native.nativeServiceStates).not.toHaveBeenCalled();
+    expect(waitLogs.fetchUnhealthyReport).not.toHaveBeenCalled();
   });
 
   it("prints one envelope with every service's state and exits 0 when all are healthy", async () => {
@@ -143,6 +160,24 @@ describe("flisk wait (in-process)", () => {
     });
     expect(run.stderr).toContain("api");
     expect(run.stderr).toContain("TypeError: missing DATABASE_URL");
+  });
+
+  it("reports a text timeout and each log hint once", async () => {
+    native.nativeServiceStates.mockReturnValue({
+      api: { status: "pending" },
+      web: { status: "pending" },
+    });
+    waitLogs.fetchUnhealthyReport.mockResolvedValue({
+      lines: [{ resource: "api", text: "still starting" }],
+      unhealthy: [],
+    });
+    const run = await runWait(["--timeout=1"]);
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe("");
+    expect(run.stderr.match(/Timed out after 1s/g)).toHaveLength(1);
+    expect(run.stderr.match(/flisk logs --service web/g)).toHaveLength(1);
+    expect(run.stderr).toContain("still starting");
   });
 
   it("reports a timeout, naming the still-starting service and its last log lines", async () => {

@@ -21,7 +21,7 @@ export function checkComposeEventWatchers(
   if (orphans === null) {
     return {
       name: "Compose event watchers",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Could not read the process table or ask Docker",
     };

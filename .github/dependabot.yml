@@ -1,5 +1,5 @@
 # Weekly dependency updates for the ecosystems with manifests outside examples and tests.
-# A fuller config (npm CLI pin, BYO example pins) is parked in .github/workflows-disabled/dependabot.yml.disabled.
+# BYO example pins remain in .github/workflows-disabled/dependabot.yml.disabled.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -22,3 +22,8 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+  - package-ecosystem: npm
+    directory: /.github/npm-cli
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2

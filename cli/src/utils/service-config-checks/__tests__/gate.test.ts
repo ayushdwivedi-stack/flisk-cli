@@ -25,6 +25,22 @@ describe("enforceServiceConfigGate", () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
+  it("exits 1 for a dependsOn naming no service, with the valid names (#339)", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    service("db");
+    service("api", { port: 4001, dependsOn: ["ghost"] });
+    let reported = "";
+    expect(() =>
+      enforceServiceConfigGate(
+        project.root,
+        { onInvalid: (message) => (reported = message) },
+        exit,
+      ),
+    ).toThrow("exit 1");
+    expect(reported).toContain('dependsOn "ghost": no service named ghost');
+    expect(reported).toContain("Change each name to one of:");
+  });
+
   it("exits 1 and reports every failing check, not just the first", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     service("api", { dependsOn: ["worker"], port: 99999 });

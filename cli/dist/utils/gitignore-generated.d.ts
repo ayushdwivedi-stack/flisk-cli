@@ -1,6 +1,11 @@
 /** The first line of the block `flisk up` writes. A .gitignore that has it is never touched again, so a team can edit it. */
 export declare const GENERATED_ROOT_BLOCK_START = "# >>> Flisk generated files in the repository root (#3030)";
 /**
+ * Every git-tracked file path (project-relative POSIX) under `paths`, from one `git ls-files` call.
+ * Returns null when git cannot answer.
+ */
+export declare function listTrackedFiles(projectRoot: string, paths: readonly string[]): Set<string> | null;
+/**
  * Adds the files Flisk generates in the repository root to the project's .gitignore, in one marked block, once (#3030):
  * the workspace `package.json` and the lockfiles beside it, `.tiltignore`, `shared-platform-engineering/` and the generated
  * `services/platform/database-management/docker-compose.yml`. Only inside a git work tree, and never for a path git already

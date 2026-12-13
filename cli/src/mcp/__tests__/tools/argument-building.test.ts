@@ -11,7 +11,11 @@ beforeEach(() => {
 
 import { FliskError } from "../../../utils/errors.js";
 import { PROJECT_TEMPLATES } from "../../../utils/project-templates.js";
-import { KEBAB_CASE_REGEX, validateResourceName } from "../../../utils/validation.js";
+import {
+  KEBAB_CASE_REGEX,
+  MAX_RESOURCE_NAME_LENGTH,
+  validateResourceName,
+} from "../../../utils/validation.js";
 
 import {
   buildLogsArgs,
@@ -87,7 +91,7 @@ describe("argument building", () => {
     expect(() => upArgs.build({ profile: "heavy" })).toThrow("profile must be an array");
     expect(() => upArgs.build({ envFile: "" })).toThrow("envFile must be a non-empty path");
     expect(() => upArgs.build({ envFile: "-rf" })).toThrow("envFile must be a non-empty path");
-    expect(() => logsArgs.build({ tail: "5" })).toThrow("tail must be a positive integer");
+    expect(() => logsArgs.build({ tail: "5" })).toThrow("tail must be an integer from 1 to 10000");
     expect(() => logsArgs.build({ since: 5 })).toThrow("since must be a duration");
   });
   it("builds and validates logs arguments", () => {
@@ -125,6 +129,7 @@ describe("argument building", () => {
     for (const bad of ["-1", "1.5", "abc", {}, -1]) {
       expect(() => logsArgs.build({ after: bad })).toThrow("after must be a non-negative integer");
     }
+    expect(() => logsArgs.build({ after: "9999999999999999" })).toThrow("out of range");
   });
 
   it("passes the logs source filter and rejects any other value", () => {
@@ -177,6 +182,24 @@ describe("argument building", () => {
     for (const name of ["status", "logs"]) {
       expect(tools.find((tool) => tool.name === name)?.description).toContain("unhealthy: true");
     }
+  });
+
+  it("advertises the read-only CLI flags of status, logs and doctor (#618)", () => {
+    const tools = createFliskTools();
+    const props = (name: string) => {
+      const schema = tools.find((tool) => tool.name === name)?.inputSchema as unknown as
+        | { properties: Record<string, { type?: string }> }
+        | undefined;
+      return schema?.properties ?? {};
+    };
+    expect(props("status").strict?.type).toBe("boolean");
+    expect(props("status").usage?.type).toBe("boolean");
+    expect(props("logs").port).toBeDefined();
+    expect(props("doctor").all?.type).toBe("boolean");
+    expect(statusArgs.build({ strict: true, usage: true })).toEqual(
+      expect.arrayContaining(["status", "--json", "--strict", "--usage"]),
+    );
+    expect(logsArgs.build({ port: 10350 })).toContain("--port=10350");
   });
 
   it("advertises the doctor tool's fresh-worktree dependency and .env findings", () => {
@@ -448,7 +471,7 @@ describe("argument building", () => {
     [{ name: "-api" }, 'Resource name "-api" is not valid'],
     [{ name: "api-" }, 'Resource name "api-" is not valid'],
     [{ name: "con" }, "Windows reserves it for a device"],
-    [{ name: "x".repeat(64) }, "the limit is 63"],
+    [{ name: "x".repeat(64) }, `the limit is ${MAX_RESOURCE_NAME_LENGTH}`],
     [{ name: "api", type: "lambda" }, "type must be one of: backend, frontend"],
     [{ name: "api", type: "sdk" }, "type must be one of"],
     [{ name: "api", stack: "--json" }, "stack must be a name"],
@@ -483,12 +506,24 @@ describe("argument building", () => {
     }
   });
 
-  it("publishes the CLI's kebab-case rule as the name schema's pattern", () => {
+  it("publishes the CLI's kebab-case pattern and name length limit", () => {
     const tool = createFliskTools(async () => ({ exitCode: 0, stdout: "", stderr: "" })).find(
       (t) => t.name === "resource_create",
     );
-    const schema = tool?.inputSchema as { properties: { name: { pattern?: string } } };
-    expect(schema.properties.name.pattern).toBe(KEBAB_CASE_REGEX.source);
+    expect(tool?.inputSchema).toMatchObject({
+      properties: {
+        name: { pattern: KEBAB_CASE_REGEX.source, maxLength: MAX_RESOURCE_NAME_LENGTH },
+      },
+    });
+  });
+
+  it("enforces the published resource name length limit at runtime", () => {
+    const name = "a".repeat(MAX_RESOURCE_NAME_LENGTH);
+    expect(resourceCreateArgs.build({ name })).toContain(name);
+    const tooLong = "a".repeat(MAX_RESOURCE_NAME_LENGTH + 1);
+    expect(() => resourceCreateArgs.build({ name: tooLong })).toThrow(
+      validateResourceName(tooLong).error,
+    );
   });
 
   it("builds stack_assign arguments with one --resources= per name", () => {
@@ -524,37 +559,42 @@ describe("argument building", () => {
   });
 
   it("builds project_init arguments and never passes --force", () => {
-    expect(projectInitArgs.build({})).toEqual(["project", "--yes"]);
+    expect(projectInitArgs.build({})).toEqual(["project", "--yes", "--json"]);
     expect(projectInitArgs.build({ agentSkills: false })).toEqual([
       "project",
       "--no-agent-skills",
       "--yes",
+      "--json",
     ]);
-    expect(projectInitArgs.build({ agentSkills: true })).toEqual(["project", "--yes"]);
+    expect(projectInitArgs.build({ agentSkills: true })).toEqual(["project", "--yes", "--json"]);
     expect(projectInitArgs.build({ template: "agent-stack" })).toEqual([
       "project",
       "agent-stack",
       "--yes",
+      "--json",
     ]);
     expect(projectInitArgs.build({ template: "saas", path: "apps/my saas" })).toEqual([
       "project",
       "saas",
       "--path=apps/my saas",
       "--yes",
+      "--json",
     ]);
     expect(projectInitArgs.build({ name: "my-shop" })).toEqual([
       "project",
       "--name=my-shop",
       "--yes",
+      "--json",
     ]);
     expect(projectInitArgs.build({ name: "my-shop", agentSkills: false })).toEqual([
       "project",
       "--name=my-shop",
       "--no-agent-skills",
       "--yes",
+      "--json",
     ]);
     for (const template of Object.keys(PROJECT_TEMPLATES)) {
-      expect(projectInitArgs.build({ template })).toEqual(["project", template, "--yes"]);
+      expect(projectInitArgs.build({ template })).toEqual(["project", template, "--yes", "--json"]);
     }
     expect(JSON.stringify(projectInitArgs.build({ force: true }))).not.toContain("--force");
   });

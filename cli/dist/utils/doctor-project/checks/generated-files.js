@@ -33,7 +33,7 @@ export function checkGeneratedFiles(strict = false) {
     if (resources.length === 0) {
         return {
             name: "Generated Files",
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "No resources to check",
         };

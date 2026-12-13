@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
+import { normalizeProjectConfig } from "../../generator/project-config.js";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const repoRoot = resolve(__dirname, "../../../..");
 export const cliBin = join(repoRoot, "cli", "bin", "flisk.js");
@@ -39,6 +40,14 @@ export function copyProject(source) {
     const target = mkdtempSync(join(tmpdir(), "flisk-project-copy-"));
     cpSync(source, target, { recursive: true });
     return target;
+}
+/** project.json as the CLI reads it: a trimmed local-runtime file (#119) gets the default blocks. */
+export function readFullProjectConfig(projectRoot) {
+    const path = join(projectRoot, ".flisk", "project.json");
+    const normalized = normalizeProjectConfig(JSON.parse(readFileSync(path, "utf-8")));
+    if (!normalized.ok)
+        throw new Error(`Invalid ${path}`);
+    return normalized.config;
 }
 export function starlarkSection(content, name) {
     const start = content.indexOf(`${name} = {`);

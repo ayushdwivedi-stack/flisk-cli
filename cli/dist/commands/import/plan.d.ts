@@ -10,6 +10,15 @@ export interface ImportPlannedWrite {
     path: string;
     action: "create" | "exists-kept" | "overwrite";
 }
+/** The plan's `healthcheck:` line: the command carried into `healthCheck`, or `disabled` for `healthcheck: false`. */
+export interface ImportPlannedHealthCheck {
+    command?: string[];
+    interval?: number;
+    timeout?: number;
+    retries?: number;
+    startPeriod?: number;
+    disabled?: boolean;
+}
 /** One service in the plan, with the decisions the importer made on it. */
 export interface ImportPlannedService {
     name: string;
@@ -29,6 +38,8 @@ export interface ImportPlannedService {
     healthCheckPath?: string;
     /** True when the importer assumed the health path instead of reading one from Compose. */
     healthCheckAssumed?: boolean;
+    /** The Compose healthcheck carried into `healthCheck`, when the plan prints one (#593). */
+    healthCheck?: ImportPlannedHealthCheck;
     dependsOn: string[];
     /** The service.json the plan writes or keeps; absent when the service was rejected. */
     write?: ImportPlannedWrite;
@@ -52,6 +63,7 @@ export interface ImportPlan {
     skipped: ImportPlanSkip[];
     /** Every path the plan writes: .flisk/project.json plus each created or overwritten service.json. */
     planned: string[];
+    notes?: string[];
 }
 /** The `services`, `skipped` and `planned` fields of `flisk import --json`, parsed from `output`. */
 export declare function parseImportPlan(stdout: string): ImportPlan;

@@ -35,7 +35,7 @@ Use a camelCase prefix for clarity:
 ```typescript
 // ✅ Good
 interface CheckResult {
-  didPass: boolean;
+  didPass: boolean | null; // null when isSkipped
   isSkipped?: boolean;
   isWarning?: boolean;
 }

@@ -7,6 +7,7 @@
 export {
   checkCircularDependencies,
   checkDependsOnShape,
+  checkUnknownDependsOn,
 } from "./service-config-checks/dependencies.js";
 
 // Custom dockerfile existence
@@ -18,6 +19,9 @@ export {
   unsetEnvReferences,
   unsetEnvWarning,
 } from "./service-config-checks/env-refs.js";
+
+// featuresEnabled entries the CLI does not know
+export { checkUnknownFeatures } from "./service-config-checks/features.js";
 
 // service.json field validation
 export { checkServiceFields } from "./service-config-checks/fields.js";

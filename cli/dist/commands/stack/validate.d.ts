@@ -16,11 +16,18 @@ export declare function normalizeResourceNames(names: string[]): string[];
  * already called `stack_list`.
  */
 export declare function isBareStackListRequest(stackName: string | undefined): boolean;
+/** What the `stack assign` hint needs to know about the run. */
+export interface StackHintContext {
+    /** True in a terminal, where the suggested command can prompt instead of needing --yes. */
+    isTTY?: boolean;
+    /** Looks up the stack a resource is currently assigned to, if any. */
+    stackOf?: (resourceName: string) => string | undefined;
+}
 /**
  * Reject positional arguments beyond the stack name, with hints for the two
  * command shapes people most often mean (`stack assign` and `stack create`).
  */
-export declare function assertNoExtraStackArguments(stackName: string | undefined, extra: string[]): void;
+export declare function assertNoExtraStackArguments(stackName: string | undefined, extra: string[], context?: StackHintContext): void;
 /**
  * Reject flag combinations the command cannot honor, in the order the run
  * would hit them. A bare `list` positional may name a stack only when it
@@ -28,6 +35,14 @@ export declare function assertNoExtraStackArguments(stackName: string | undefine
  * stack that `flisk stack --list` could never address is never stored.
  */
 export declare function assertCompatibleStackOptions(stackName: string | undefined, options: StackOptionValues): void;
+/**
+ * --json needs --list, <stack> --resources, or --remove --resources before anything
+ * is printed. Checked up front so a bare `flisk stack <name> --json` fails as a usage
+ * error instead of rendering the human screen and then failing on the prompt it
+ * would need. --move and --remove are skipped: assertCompatibleStackOptions already
+ * rejects them without --resources, with its own messages, and those stay unchanged.
+ */
+export declare function assertJsonStackMode(stackName: string | undefined, options: StackOptionValues): void;
 /**
  * --json never prompts: it takes the same arguments as a run without a
  * terminal. Without a TTY (or under --json) the invocation must carry every

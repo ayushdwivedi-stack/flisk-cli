@@ -37,6 +37,16 @@ describe("native run markers and the --run selector (#4693)", () => {
     expect(texts("current")).toEqual(["third run"]);
     expect(texts("previous")).toEqual(["second run"]);
     expect(texts("1")).toEqual(["first run"]);
+    expect(
+      native.readNativeLogLines(root, ["api"], {
+        tail: 100,
+        run: "current",
+        runStartedAt: Date.parse(at(10)),
+      }),
+    ).toEqual([]);
+
+    native.writeFileSync(path, "unmarked legacy output\n");
+    expect(texts("current")).toEqual(["unmarked legacy output"]);
   });
 
   it("marks every spawn and respawn of a crash loop with increasing run ids", async () => {

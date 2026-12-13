@@ -136,6 +136,56 @@ describe("flisk mcp check", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toMatch(/check \[options\] <target>/);
   }, 30_000);
+
+  it("redacts endpoint secrets in human and JSON reports", async () => {
+    const cwd = createTempDir();
+    for (const flags of [[], ["--json"]]) {
+      const result = await runFliskAsync(
+        [
+          "mcp",
+          "check",
+          "https://test-user:dummy-password@example.test/mcp?token=dummy-token",
+          ...flags,
+        ],
+        { cwd },
+      );
+      expect(result.status).toBe(1);
+      const output = result.stdout + result.stderr;
+      expect(output).toContain("https://example.test/mcp?token=***");
+      expect(output).not.toMatch(/test-user|dummy-password|dummy-token/);
+      if (flags.length) {
+        expect(parseEnvelope(result.stdout).data.iconUrl).toBe("https://example.test/icon-512.png");
+      }
+    }
+  }, 30_000);
+
+  it("refuses named non-MCP resources before attempting a probe", async () => {
+    const root = createTempProject({
+      stacks: { main: { api: { appType: "backend", port: 4100 } } },
+    });
+    const result = await runFliskAsync(["mcp", "check", "api", "--json"], { cwd: root });
+    expect(result.status).toBe(2);
+    expect(parseEnvelope(result.stdout).errors[0]?.message).toContain(
+      'of type "backend", not an MCP server',
+    );
+  }, 30_000);
+
+  it("suggests starting the stack when a named MCP server refuses the connection", async () => {
+    const stopped = await startFakeMcpServer();
+    const baseUrl = new URL(stopped.url).origin;
+    await stopped.close();
+    const root = createTempProject({
+      stacks: { main: { tools: { appType: "mcp", port: 4100 } } },
+    });
+    const result = await runFliskAsync(["mcp", "check", "tools", "--json"], {
+      cwd: root,
+      env: { FLISK_SERVICE_BASE_URL: baseUrl },
+    });
+    expect(result.status).toBe(1);
+    expect(parseEnvelope(result.stdout).data.checks[0].detail).toContain(
+      "Is the stack running? Start it with: flisk up",
+    );
+  }, 30_000);
 });
 
 describe("plain flisk mcp after adding check", () => {

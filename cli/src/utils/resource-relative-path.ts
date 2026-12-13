@@ -3,7 +3,7 @@
 import { dirname, relative, sep } from "node:path";
 
 /** Convert a path relative to the project root into the portable `/`-separated form used in JSON. */
-function toPortableRelative(projectRoot: string, absolutePath: string): string {
+export function toPortableRelative(projectRoot: string, absolutePath: string): string {
   const relativePath = relative(projectRoot, absolutePath);
   return (relativePath === "" ? "." : relativePath).split(sep).join("/");
 }

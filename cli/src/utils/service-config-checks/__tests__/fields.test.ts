@@ -1,6 +1,5 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkServiceFields } from "../fields.js";
 import { checkServicePorts } from "../ports.js";
@@ -19,7 +18,7 @@ describe("checkServiceFields", () => {
     service("api", { buildContext: "/srv/api", dockerfile: "Dockerfile" });
     const result = checkServiceFields(project.root);
     expect(result.didPass).toBe(false);
-    expect(result.message).toContain(join("services", "app", "api", "service.json"));
+    expect(result.message).toContain("services/app/api/service.json");
     expect(result.message).toContain("buildContext");
     expect(result.fix).toContain("schema");
   });
@@ -36,8 +35,8 @@ describe("checkServiceFields", () => {
     service("b", { port: 4001, buildContext: "/abs/b", dockerfile: "Dockerfile" });
     const result = checkServiceFields(project.root);
     expect(result.didPass).toBe(false);
-    expect(result.message).toContain(join("app", "a", "service.json"));
-    expect(result.message).toContain(join("app", "b", "service.json"));
+    expect(result.message).toContain("app/a/service.json");
+    expect(result.message).toContain("app/b/service.json");
   });
 
   it("leaves a missing schemaVersion or required field to their own checks", () => {

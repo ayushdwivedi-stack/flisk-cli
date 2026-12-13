@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { captureExit } from "../../../test-support/index.js";
+import { captureExit, createTempProject } from "../../../test-support/index.js";
 import { CONTAINER_RUNTIME_CHECK, STANDARD_PORTS } from "../../../utils/constants.js";
 import {
   checkHostPorts,
@@ -109,6 +109,7 @@ export {
   checkWindowsRuntimeTools,
   createAsyncCommandCache,
   createHostCommandCache,
+  createTempProject,
   DOCTOR_FIXES,
   describe,
   doctorCommand,

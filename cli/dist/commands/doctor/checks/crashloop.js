@@ -18,7 +18,7 @@ export const crashLoopingContainersCheck = {
             // Without the secret values, log lines cannot be shown safely.
             return {
                 name: "Crash-looping containers",
-                didPass: true,
+                didPass: null,
                 isSkipped: true,
                 message: "Could not read .env - skipped crash-loop check",
             };

@@ -9,4 +9,7 @@ it("shows examples in up help", () => {
   upCommand.outputHelp();
   expect(help).toContain("Examples:");
   expect(help).toContain("flisk up");
+  // Help wraps long option descriptions, so normalize whitespace before
+  // asserting on the --only wording (#298).
+  expect(help.replace(/\s+/g, " ")).toContain("Names are space- or comma-separated");
 });

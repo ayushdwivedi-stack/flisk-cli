@@ -37,7 +37,9 @@ describe("checkDiskSpace", () => {
       name: DISK_SPACE_CHECK,
       didPass: false,
       isWarning: true,
-      message: expect.stringMatching(/^5\.0 GiB free on this machine: image builds may fail/),
+      message: expect.stringMatching(
+        /^5\.0 GiB free on this machine: below 15 GiB; image builds fail below 5 GiB/,
+      ),
     });
   });
 
@@ -98,7 +100,7 @@ describe("checkDiskSpace", () => {
     const skipped = checkDiskSpace(() => {
       throw new Error("EACCES");
     });
-    expect(skipped).toMatchObject({ didPass: true, isSkipped: true });
+    expect(skipped).toMatchObject({ didPass: null, isSkipped: true });
   });
 });
 

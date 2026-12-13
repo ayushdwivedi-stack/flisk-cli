@@ -383,6 +383,49 @@ describe("nativeUpDryRun", () => {
     expect(emit.mock.calls[0][1][0].code).toBe("PORT_IN_USE");
     expect(run.finished).toBe(true);
   });
+
+  it("does not call the ports of this project's own running stack a conflict (#621)", async () => {
+    runtime.isPortListening.mockResolvedValue(true);
+    occupant.findPortOccupant.mockReturnValue({ command: "bun", pid: 77 });
+    const emit = vi.fn();
+    const run = runFor({ emit, dryRun: true });
+    nativeUpPlan(run);
+    const [apiPlan, webPlan] = run.plan.services;
+    runtime.readNativeRunState.mockReturnValue({
+      pid: process.pid + 1,
+      services: {
+        api: { pid: 70, port: apiPlan.port },
+        web: { pid: 71, port: webPlan.port },
+      },
+    });
+    runtime.isProcessAlive.mockReturnValue(true);
+    await nativeUpDryRun(run);
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit.mock.calls[0][0]).toMatchObject({
+      ok: true,
+      dryRun: true,
+      services: ["api", "web"],
+    });
+    expect(emit.mock.calls[0][0]).not.toHaveProperty("alreadyRunning");
+    expect(run.finished).toBe(true);
+  });
+
+  it("still refuses a port held by something else while the project's stack runs (#621)", async () => {
+    runtime.isPortListening.mockResolvedValue(true);
+    occupant.findPortOccupant.mockReturnValue({ command: "nginx", pid: 77 });
+    const emit = vi.fn();
+    const run = runFor({ emit, dryRun: true });
+    nativeUpPlan(run);
+    const [apiPlan] = run.plan.services;
+    // only api belongs to the running stack; web's port is held by a stranger
+    runtime.readNativeRunState.mockReturnValue({
+      pid: process.pid + 1,
+      services: { api: { pid: 70, port: apiPlan.port } },
+    });
+    runtime.isProcessAlive.mockReturnValue(true);
+    await expect(nativeUpDryRun(run)).rejects.toThrow(ExitCalled);
+    expect(emit.mock.calls[0][0].failures).toMatchObject([{ name: "web", code: "PORT_IN_USE" }]);
+  });
 });
 
 describe("nativeUpRuntimePreflight", () => {
@@ -559,6 +602,31 @@ describe("nativeUpStart", () => {
     expect(issues[0].message).toContain("      FATAL: DATABASE_URL is not set");
     expect(runtime.supervisorStop).toHaveBeenCalledTimes(1);
     expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it("names ready services that will be stopped after another service fails", async () => {
+    const root = createTempDir();
+    const stateDir = join(root, ".flisk", "native");
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(
+      join(stateDir, "run.json"),
+      JSON.stringify({
+        pid: process.pid,
+        services: { web: { pid: process.pid, ready: true } },
+      }),
+    );
+    runtime.supervisorStart.mockResolvedValue([{ name: "api", reason: "kept exiting" }]);
+    const emit = vi.fn();
+    const run = supervisedRun({
+      projectRoot: root,
+      emit,
+      exit: vi.fn() as unknown as (code: number) => never,
+    });
+    await nativeUpStart(run);
+    expect(emit.mock.calls[0]?.[1][0].message).toContain(
+      "Stopping ready services because startup failed: web",
+    );
+    expect(runtime.supervisorStop).toHaveBeenCalledTimes(1);
   });
 
   it("names each service's log file in quiet mode instead of 'output above' or '<service>'", async () => {

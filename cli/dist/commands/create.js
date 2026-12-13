@@ -27,7 +27,7 @@ import { runJsonCommand } from "../utils/json-command.js";
 import { findProjectRoot } from "../utils/paths.js";
 import { collectAnswers, installHelp, isInteractive, } from "./create/answers.js";
 import { assertFolderIsFree, claimFolder, createdResources, createJsonData, dryRunResult, installServices, resolveStartIntent, runPlanSteps, startBlockers, startProject, writeProjectReadme, } from "./create/install-plan.js";
-import { generatedServices, nextSteps } from "./create/recovery.js";
+import { generatedServices, localInstallPlan, nextSteps, registerLocalWorkspaces, } from "./create/recovery.js";
 import { confirmCreate } from "./create/review.js";
 // Re-exported so every import that reached the single create.ts file still works unchanged.
 export { collectAnswers, installHelp, isInteractive, } from "./create/answers.js";
@@ -39,7 +39,7 @@ export const createCommand = routeUsageErrorsToJson(addYesOption(new Command("cr
     .addHelpText("after", "\nExamples:\n  flisk create\n  flisk create my-app --yes --start\n  flisk create shop --frontend react --backend hono\n  flisk create api --runtime docker --extras worker,queue:nats\n  flisk create --dry-run")
     .argument("[name]", "Project folder to create (default: my-app)")
     .option("--starter <name>", "A ready-made starter project (see flisk project --list)")
-    .option("--runtime <runtime>", "local (plain processes on your computer; default) or docker (Docker and Tilt)")
+    .option("--runtime <runtime>", "Local processes (default: local) or Docker and Tilt (docker)")
     .option("--frontend <id>", "Website framework (see flisk resource --frameworks --type frontend), or none")
     .option("--backend <id>", "API framework (see flisk resource --frameworks --type backend), or none")
     .option("--language <id>", "API language (see flisk resource --help)")
@@ -101,7 +101,11 @@ async function runCreate(nameArg, options) {
         console.log(chalk.bold("\nLet's create your project"));
         console.log(chalk.dim("Start with a working default. Type to filter a long list.\n"));
     }
-    const answers = await collectAnswers(nameArg, options, interactive);
+    const answers = await collectAnswers(nameArg, options, interactive, () => {
+        console.error("--extras needs Docker, so the runtime is docker (omit --extras to run locally).");
+    }, (id) => {
+        console.error(`--extras lists ${id} more than once; it is planned once.`);
+    });
     if (!isValidProjectName(answers.name)) {
         const { message, suggestions } = projectNameError(answers.name);
         throw new FliskError(message, suggestions);
@@ -135,6 +139,8 @@ async function runCreate(nameArg, options) {
             data: createJsonData(answers, projectDir, steps, createdResources(projectDir), next, false),
         };
     }
+    if (answers.runtime === "local")
+        registerLocalWorkspaces(projectDir, services);
     writeProjectReadme(projectDir, answers, services);
     const start = await resolveStartIntent(answers, interactive, Boolean(options.start));
     const next = nextSteps(projectDir, answers, services);
@@ -150,7 +156,7 @@ async function runCreate(nameArg, options) {
         throw new FliskError(`The project is created, but it cannot start yet: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not installed.`, [
             ...installHelp(missing).map((line) => line.trim()),
             `Then, in ${JSON.stringify(projectDir)}: ${[
-                ...services.flatMap((service) => service.install ? [`(cd ${service.dir} && ${service.install})`] : []),
+                ...localInstallPlan(services).map(({ dir, install }) => dir === "." ? install : `(cd ${dir} && ${install})`),
                 "flisk up",
             ].join(" ; ")}`,
         ]);

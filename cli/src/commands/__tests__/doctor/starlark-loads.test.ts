@@ -81,13 +81,19 @@ describe("doctor generated Starlark load checks", () => {
   });
 
   it("passes when generated Starlark only uses private local aliases", () => {
-    const extDir = join(testDir, ".flisk", ".flisk-out", "flisk-cli-ext", "engine");
+    const outDir = join(testDir, ".flisk", ".flisk-out");
+    const extDir = join(outDir, "flisk-cli-ext", "engine");
     mkdirSync(extDir, { recursive: true });
+    writeFileSync(join(outDir, "Tiltfile"), 'load("./flisk-cli-ext/engine/good.star", "Ok")\n');
     writeFileSync(join(extDir, "public.star"), "Docker = struct()\n");
-    writeFileSync(join(extDir, "good.star"), 'load("./public.star", _Docker = "Docker")\n');
+    writeFileSync(
+      join(extDir, "good.star"),
+      'load("./public.star", _Docker = "Docker")\nOk = struct()\n',
+    );
 
     const result = checkStarlarkLoadExports();
 
     expect(result.didPass).toBe(true);
+    expect(result.isSkipped).toBeFalsy();
   });
 });

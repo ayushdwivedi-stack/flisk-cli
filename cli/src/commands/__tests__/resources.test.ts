@@ -6,8 +6,11 @@ import { isAbsolute, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFliskTools } from "../../mcp/tools.js";
 import { captureExit, parseEnvelope, runFlisk } from "../../test-support/index.js";
-import { isResourceCreateType } from "../../types/index.js";
-import { VALID_RESOURCE_TYPES } from "../../utils/constants.js";
+import {
+  isResourceCreateType,
+  RESOURCE_CREATE_TYPE_VALUES,
+  RESOURCE_FILTER_TYPE_VALUES,
+} from "../../types/index.js";
 import { clearDiscoveryCache } from "../../utils/discovery-context.js";
 import { resourcesCommand } from "../resources.js";
 
@@ -29,7 +32,14 @@ describe("resources command", () => {
   });
 
   function setupProject(
-    resources: Array<{ name: string; type: string; stack?: string; port?: number }>,
+    resources: Array<{
+      name: string;
+      type: string;
+      stack?: string;
+      port?: number;
+      framework?: string;
+      provides?: Record<string, string>;
+    }>,
     root = tempDir,
   ) {
     mkdirSync(join(root, ".flisk"), { recursive: true });
@@ -60,6 +70,8 @@ describe("resources command", () => {
           runtime: "bun",
           stack: r.stack,
           port: r.port,
+          framework: r.framework,
+          provides: r.provides,
         }),
       );
     }
@@ -80,13 +92,13 @@ describe("resources command", () => {
   }
 
   /** Runs `flisk resources` in-process and expects it to exit 1 with an error. */
-  async function expectResourcesExit(args: string[]): Promise<void> {
+  async function expectResourcesExit(args: string[], expectedExit = 1): Promise<void> {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { exit } = captureExit();
     await expect(
       resourcesCommand.parseAsync(["node", "flisk", ...args], { from: "node" }),
     ).rejects.toThrow();
-    expect(exit).toHaveBeenCalledWith(1);
+    expect(exit).toHaveBeenCalledWith(expectedExit);
   }
 
   it("rejects when not in a Flisk project", async () => {
@@ -127,34 +139,54 @@ describe("resources command", () => {
 
   it("rejects invalid resource type with error", async () => {
     setupProject([]);
-    await expectResourcesExit(["--type", "invalid-type"]);
+    await expectResourcesExit(["--type", "invalid-type"], 2);
   });
 
-  it.each(["queue", "inference"])("suggests the stored resource type for --type %s", (type) => {
-    setupProject([]);
-    const result = runFlisk(["resources", "--type", type], { cwd: tempDir });
-
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain(`Invalid resource type "${type}"`);
-    expect(result.stderr).toContain("saved as bring-your-own resources");
-    expect(result.stderr).toContain("flisk resources --type bring-your-own");
-  });
-
-  it.each(["queue", "inference"])(
-    "includes the filter hint for --type %s in JSON errors",
-    (type) => {
+  it.each([...RESOURCE_CREATE_TYPE_VALUES, "sdk", "byo"])(
+    "accepts the creatable type %s in the list filter",
+    async (type) => {
       setupProject([]);
-      const result = runFlisk(["resources", "--type", type, "--json"], { cwd: tempDir });
-
-      expect(result.status).toBe(1);
-      const envelope = parseEnvelope(result.stdout);
-      expect(envelope.errors[0]).toMatchObject({
-        message: `Invalid resource type "${type}"`,
-        suggestions: [expect.stringContaining("flisk resources --type bring-your-own")],
-      });
+      const envelope = await runResourcesJson(["--type", type]);
+      expect(envelope.errors).toEqual([]);
+      expect(envelope.data.resources).toEqual([]);
     },
   );
 
+  it.each([
+    ["queue", "broker"],
+    ["storage", "bucket"],
+    ["mail", "smtp"],
+    ["payment", "payments"],
+    ["database", "cache"],
+    ["inference", "models"],
+  ])("filters %s resources by their preset metadata", async (type, name) => {
+    setupProject([
+      { name: "broker", type: "bring-your-own", framework: "nats" },
+      { name: "bucket", type: "bring-your-own", framework: "minio" },
+      { name: "smtp", type: "bring-your-own", framework: "mailpit" },
+      { name: "payments", type: "bring-your-own", framework: "stripe-mock" },
+      { name: "cache", type: "bring-your-own", framework: "redis" },
+      {
+        name: "models",
+        type: "bring-your-own",
+        provides: { OPENAI_BASE_URL: "http://models:11434/v1" },
+      },
+      { name: "custom", type: "bring-your-own" },
+    ]);
+    const envelope = await runResourcesJson(["--type", type]);
+    expect(envelope.data.resources.map((resource: { name: string }) => resource.name)).toEqual([
+      name,
+    ]);
+  });
+
+  it("accepts byo as an alias of bring-your-own", async () => {
+    setupProject([
+      { name: "custom", type: "bring-your-own" },
+      { name: "api", type: "backend" },
+    ]);
+    const envelope = await runResourcesJson(["--type", "byo"]);
+    expect(envelope.data.resources).toEqual([expect.objectContaining({ name: "custom" })]);
+  });
   it("exits when requested stack does not exist", async () => {
     setupProject([{ name: "api", type: "backend", stack: "shop", port: 4000 }]);
     await expectResourcesExit(["--stack", "nonexistent"]);
@@ -303,6 +335,24 @@ describe("resources command", () => {
     expect(output).toContain("Path:");
   });
 
+  it("labels the manifest and the resource folder so text agrees with JSON (#624)", async () => {
+    setupProject([{ name: "orders", type: "backend", stack: "shop", port: 4001 }]);
+
+    const text = await runResourcesText(["--verbose"]);
+    // JSON via the spawned CLI: a second in-process parse would share the
+    // first run's console spy, and the JSON branch is untouched by this fix.
+    const cli = runFlisk(["resources", "--json"], { cwd: tempDir });
+    expect(cli.status).toBe(0);
+    const envelope = parseEnvelope(cli.stdout);
+    const jsonResource = (envelope.data.resources as Array<{ path: string; manifest: string }>)[0];
+
+    expect(jsonResource.path).toBe("services/shop/orders");
+    expect(jsonResource.manifest).toBe("services/shop/orders/service.json");
+    expect(text).toContain(`Path: ${jsonResource.path}`);
+    expect(text).toContain(`Manifest: ${jsonResource.manifest}`);
+    expect(text).not.toContain(`Path: ${jsonResource.manifest}`);
+  });
+
   it("warns about unassigned resources when listing without filters", async () => {
     setupProject([
       { name: "orders", type: "backend", stack: "shop", port: 4001 },
@@ -380,11 +430,31 @@ describe("resources command", () => {
     expect(output).toContain("web");
     expect(output).not.toContain("orders");
   });
+
+  it("rejects invalid --type with USAGE and exit code 2 (#701)", async () => {
+    setupProject([]);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new Error(`EXIT:${code}`);
+    }) as never);
+    try {
+      await expect(runResourcesText(["--type", "nope", "--json"])).rejects.toThrow("EXIT:2");
+      const parsed = JSON.parse(String(log.mock.calls.at(-1)?.[0] ?? "{}")) as {
+        errors: Array<{ code: string }>;
+      };
+      expect(parsed.errors[0]?.code).toBe("USAGE");
+    } finally {
+      exit.mockRestore();
+      err.mockRestore();
+      log.mockRestore();
+    }
+  });
 });
 
 describe("resource type lists", () => {
   it("only library and migrator are filterable but not creatable", () => {
-    const filterOnly = VALID_RESOURCE_TYPES.filter((type) => !isResourceCreateType(type));
+    const filterOnly = RESOURCE_FILTER_TYPE_VALUES.filter((type) => !isResourceCreateType(type));
     expect([...filterOnly].sort()).toEqual(["library", "migrator"]);
   });
 

@@ -37,6 +37,18 @@ Looking for an easy place to start?
 - Check [help wanted](https://github.com/flisk-sh/flisk-cli/labels/help%20wanted) issues for tasks needing community help.
 - Visit the [Start here tracking issue (#120)](https://github.com/flisk-sh/flisk-cli/issues/120) for a curated list of beginner-friendly tasks and quests.
 
+### What makes a good first issue
+
+An issue should carry the `good first issue` label only when it meets all five criteria:
+
+- **Names the file and function to edit:** Points directly to the file path and function, command, or section to change in the issue body.
+- **Fits in 1 to 2 files:** Bounded enough to finish in a few hours (1–2 source files plus tests or docs) without deep repository context.
+- **Has a clear way to verify:** Includes acceptance criteria and a local command or automated test to confirm the fix.
+- **Needs no secrets or deployed access:** Can be reproduced and verified locally without repository secrets, external accounts, or a full Docker/Tilt stack.
+- **Has a difficulty label:** Always paired with `difficulty: easy` (larger tasks use `difficulty: medium` or `difficulty: hard` with `help wanted`, not `good first issue`). Issues that do not meet these criteria lose `good first issue` (keeping `help wanted`) or gain a file pointer and difficulty label.
+
+Maintainers can audit open issues against this definition with `scripts/gfi-audit.sh` (target: keep `good first issue` under 25% of open issues, with 100% naming a file/area and carrying a `difficulty:*` label).
+
 ## Start here
 
 Browse the [documentation index](../docs/README.md) for a grouped map of every guide, reference and troubleshooting page.
@@ -65,10 +77,10 @@ New here? The [contributor quick start](../docs/contributing/quick-start.md) goe
 [![Open in VS Code](https://img.shields.io/badge/Open%20in-VS%20Code-2f363d?style=for-the-badge&labelColor=2f363d)](vscode://vscode.git/clone?url=https://github.com/flisk-sh/flisk-cli)
 [![Use with Claude Code](https://img.shields.io/badge/Use%20with-Claude%20Code-2f363d?style=for-the-badge&labelColor=2f363d)](https://claude.ai/code)
 [![Use with Codex](https://img.shields.io/badge/Use%20with-Codex-2f363d?style=for-the-badge&labelColor=2f363d)](https://chatgpt.com/codex)
-[![Use with Devin](https://img.shields.io/badge/Use%20with-Devin-2f363d?style=for-the-badge&labelColor=2f363d)](https://app.devin.ai/?prompt=Contribute%20to%20the%20Flisk%20CLI.%20Read%20the%20contributing%20guide%20at%20https%3A%2F%2Fgithub.com%2Fflisk-sh%2Fflisk%2Fblob%2Fmain%2FCONTRIBUTING.md%20and%20walk%20me%20through%20my%20first%20change%20step%20by%20step.)
+[![Use with Devin](https://img.shields.io/badge/Use%20with-Devin-2f363d?style=for-the-badge&labelColor=2f363d)](https://app.devin.ai/?prompt=Contribute%20to%20the%20Flisk%20CLI.%20Read%20the%20contributing%20guide%20at%20https%3A%2F%2Fgithub.com%2Fflisk-sh%2Fflisk-cli%2Fblob%2Fmain%2F.github%2FCONTRIBUTING.md%20and%20walk%20me%20through%20my%20first%20change%20step%20by%20step.)
 [![Use with Coder](https://img.shields.io/badge/Use%20with-Coder-2f363d?style=for-the-badge&labelColor=2f363d)](https://coder.com)
 [![Use with Zed](https://img.shields.io/badge/Use%20with-Zed-2f363d?style=for-the-badge&labelColor=2f363d)](https://zed.dev)
-[![Use with Cursor](https://img.shields.io/badge/Use%20with-Cursor-2f363d?style=for-the-badge&labelColor=2f363d)](cursor://anysphere.cursor-deeplink/prompt?text=Contribute%20to%20the%20Flisk%20CLI.%20Read%20the%20contributing%20guide%20at%20https%3A%2F%2Fgithub.com%2Fflisk-sh%2Fflisk%2Fblob%2Fmain%2FCONTRIBUTING.md%20and%20walk%20me%20through%20my%20first%20change%20step%20by%20step.)
+[![Use with Cursor](https://img.shields.io/badge/Use%20with-Cursor-2f363d?style=for-the-badge&labelColor=2f363d)](cursor://anysphere.cursor-deeplink/prompt?text=Contribute%20to%20the%20Flisk%20CLI.%20Read%20the%20contributing%20guide%20at%20https%3A%2F%2Fgithub.com%2Fflisk-sh%2Fflisk-cli%2Fblob%2Fmain%2F.github%2FCONTRIBUTING.md%20and%20walk%20me%20through%20my%20first%20change%20step%20by%20step.)
 [![Use with Windsurf](https://img.shields.io/badge/Use%20with-Windsurf-2f363d?style=for-the-badge&labelColor=2f363d)](https://windsurf.com)
 [![Use with Codeanywhere](https://img.shields.io/badge/Use%20with-Codeanywhere-2f363d?style=for-the-badge&labelColor=2f363d)](https://codeanywhere.com)
 [![Use with Augment Code](https://img.shields.io/badge/Use%20with-Augment%20Code-2f363d?style=for-the-badge&labelColor=2f363d)](https://www.augmentcode.com)
@@ -129,10 +141,13 @@ Maintainers aim to reply within one working day.
 
 ## Code review
 
-Every change goes through a pull request. Before a pull request is merged:
+Every change goes through a pull request targeting `main`. Before a pull request is merged (see [`.github/rulesets/main.json`](rulesets/main.json) and [branch rulesets](rulesets/README.md)):
 
-- The required checks pass: lint, typecheck, tests and fuzz (see `.github/workflows/ci.yml`).
-- At least one person other than the author has reviewed the change. Authors cannot approve their own pull requests.
+- The required status checks enforced by the `main: require pull request` ruleset pass:
+  - **`📋 Summary`** (`.github/workflows/ci.yml`): aggregate CI gate covering lint, typecheck, fuzz, schema, CLI unit tests, repo script checks, and package smoke tests.
+  - **`🧐 PR summary review`** (`.github/workflows/ci.yml`): verifies the PR description includes a plain-language summary and completed verification notes.
+- At least one person other than the author has approved the change. Authors cannot approve their own pull requests, and pushing new commits dismisses stale approvals (`dismiss_stale_reviews_on_push`).
+- Repository admins use `pull_request`-only bypass mode (never `always`), so direct pushes to `main` are blocked and any emergency bypass happens inside a pull request.
 - The reviewer checks that the change does what the linked issue asks, that it has tests (see [Tests](#tests)), and that it does not weaken security checks or validation.
 - Review comments that request changes are resolved before merge, or the author explains why they do not apply.
 
@@ -148,7 +163,7 @@ Branch from `main` and use a short prefix for the kind of work: `fix/`, `feat/`,
 
 Write a short imperative sentence that says what the commit does, such as "Honor traefik.healthCheck in doctor" or "Make app builds wait for the golden layers". Add `(#123)` at the end when the commit belongs to an issue. Sign off every commit with `git commit -s`; see [Sign your commits](#sign-your-commits).
 
-Do not bump the version in `package.json` or `cli/package.json`. CI opens a `Release x.y.z (automatic version bump)` commit after a release, and [the release workflow skips those commits](../.github/workflows-disabled/release-binaries.yml) so they cannot publish an empty next version. A hand-edited version fights that flow.
+Do not bump the version in `package.json` or `cli/package.json`. CI opens a `Release x.y.z (automatic version bump)` commit after a release, and [the release workflow skips those commits](../.github/workflows/release-binaries.yml) so they cannot publish an empty next version. A hand-edited version fights that flow.
 
 ### A first pull request, end to end
 
@@ -158,6 +173,32 @@ Do not bump the version in `package.json` or `cli/package.json`. CI opens a `Rel
 4. Run the checks for your change (below) and fix what they report.
 5. Push the branch to your fork and open a pull request against `flisk-sh/flisk:main`. Fill in the [PR template](../.github/pull_request_template.md): say what changed and why, list the checks you actually ran, and end the description with `Fixes #123`.
 6. Answer review comments by pushing more signed-off commits to the same branch — the PR updates itself. [04-review-a-pr.md](../docs/contributing/04-review-a-pr.md) explains what reviewers look for and how to use the AI review buttons on your own PR.
+
+### Ready to merge
+
+A pull request is merged only when all of these hold. Maintainers, bots and AI merge passes use the same rules.
+
+- **Not a draft.** A draft means "not ready", even one opened as a draft by habit: its author marks it ready before anyone merges it.
+- **No merge conflicts** with the base branch. A push to the base branch does not refresh the comment; run the command or the workflow again before merging.
+- **CI is green on the current head commit.** `📋 Summary` passed, and `🧪 Test`, `🧰 Repo script checks` and `📦 Pack CLI` are not running or red (skipped is fine). A cancelled check that is not required, such as SonarCloud, does not count.
+- **No unresolved review threads or change requests**, and at least one approval.
+- **Definition of done:** the PR description answers every item of every issue it links, under `## Definition of done`. Items are the boxes (or bullets) under that heading in the issue, else under "Acceptance criteria", numbered from 1. Ticks in the issue are not read.
+  - `- #123.1 done: <proof>`: the proof is a file the PR changes, or a link to a run, PR, commit, issue or comment in this repository. The same text on three or more items does not count.
+  - `- #123.2 later: <reason>`: not in this PR, or only true after merge.
+  - `Fixes #n` needs every item done. With items left, write `Related to #n` (at least one item done); the comment then says how much is done, for example `1 of 7 done`.
+  - The bot checks that each item was answered and points at something real, not that the claim is true. The reviewer checks that. Editing the issue renumbers items and does not refresh the comment; re-run it.
+- **Tests added, or a reason** on the `Tests added or why not:` line. For documentation write `Not needed: docs only`; for another exception, `Not needed: <reason>`.
+- **Evidence** section filled in with the command you ran and its output.
+- **DCO:** every commit is [signed off](#sign-your-commits).
+- **Issue linked** (`Fixes #n`, `Related to #n`, `Part of #n`, or a `Trivial: <reason>` line when there is no issue), and no other open PR closes the same issue.
+
+The PR readiness workflow posts one comment with each rule as pass, fail or pending and the commit it looked at, and edits it on later events. It informs and never blocks. After resolving a review thread, refresh it from **Actions → PR readiness → Run workflow**, or run it yourself:
+
+```bash
+node scripts/pr-readiness.mjs 123
+```
+
+An automated merge pass runs that command and merges only on exit code 0 (1 means not ready, 2 means it could not tell).
 
 ### What CI runs, and how to reproduce it
 
@@ -239,17 +280,36 @@ Run `node cli/bin/flisk.js doctor` to see which pieces are ready, and `make test
 
 ## Changing the CLI source
 
-The CLI is committed as compiled output in `cli/dist/`, so a source checkout runs `cli/bin/flisk.js` without a build step. CI checks that `cli/dist/` matches `cli/src/`. The npm package does not ship `cli/dist/`: `prepack` bundles it into `cli/dist-bundle/`, which `cli/bin/flisk.js` runs when it is present, and the package carries only that bundle plus the two `cli/dist/` files of its `main` entry (`scripts/check-npm-package.mjs` fails the `📦 Pack CLI` job otherwise).
+The CLI's compiled output (`cli/dist/`) and generated command spec table (`cli/src/commands/command-specs.generated.ts`) are currently committed to git so a source checkout runs `cli/bin/flisk.js` without a build step, and repo scorers (`scripts/scores/`) and Linux unit tests can load `cli/dist/` directly. Both paths are marked `linguist-generated=true` in [`.gitattributes`](../.gitattributes) so GitHub collapses them by default in PR diffs. The **`📦 Pack CLI and published package smoke test`** job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs `scripts/check-cli-dist.sh` after `npm run build` and fails if either is stale. The published npm package does not ship the full `cli/dist/` tree: `prepack` bundles it into `cli/dist-bundle/` (which `cli/bin/flisk.js` runs when present) and ships only that bundle plus the `cli/dist/` files of its `main` entry (`scripts/check-npm-package.mjs` verifies this).
 
-After you change anything under `cli/src/`:
+After you change anything under `cli/src/`, verify or rebuild from the repository root:
 
 ```bash
-cd cli && npm run check:dist   # builds, then fails if cli/dist changed
+npm --prefix cli run check:dist   # builds, then fails if cli/dist or command-specs.generated.ts changed
+
+# Single copy-pasteable rebuild + commit command:
+npm --prefix cli run build && git add -f cli/dist cli/src/commands/command-specs.generated.ts && git commit -s -m "Rebuild cli/dist" && git push
 ```
 
-Commit the changed files under `cli/dist/`. New compiled files are gitignored, so add them with `git add -f cli/dist`.
+New compiled files under `cli/dist/` are gitignored, so keep `git add -f cli/dist` when staging them.
 
-The CI bot can rebuild `cli/dist/` and push it for pull requests from this repository. It cannot push to pull requests from forks, so if you opened yours from a fork, run the command above and push the commit yourself.
+### Resolving merge conflicts in `cli/dist/` or `command-specs.generated.ts`
+
+Never hand-merge conflict markers in compiled output. Take `main`'s copy of the generated files, rebuild from your resolved `cli/src/` files, and re-stage:
+
+```bash
+# During a merge (`git merge main`):
+git checkout --theirs -- cli/dist cli/src/commands/command-specs.generated.ts
+# During a rebase (`git rebase main`), use `--ours` instead of `--theirs`:
+# git checkout --ours -- cli/dist cli/src/commands/command-specs.generated.ts
+
+npm --prefix cli run build
+git add -f cli/dist cli/src/commands/command-specs.generated.ts
+```
+
+The CI bot can rebuild `cli/dist/` and push it for pull requests from this repository. It cannot push to pull requests from forks, so if you opened yours from a fork, run the one-line rebuild command above and push the commit yourself.
+
+Related contributor DX tracking: committed build output ([#466](https://github.com/flisk-sh/flisk-cli/issues/466)), `cli/README.md` conflict hotspots ([#458](https://github.com/flisk-sh/flisk-cli/issues/458)), and a single local verify command ([#463](https://github.com/flisk-sh/flisk-cli/issues/463)).
 
 ## Tests
 
@@ -456,9 +516,9 @@ each label's description.
 | `bug` | Something does not work as expected. | Bug report forms and confirmed defects. |
 | `enhancement` | A feature or improvement. | Feature request forms and accepted improvements. |
 | `documentation` | Missing, incorrect, or unclear documentation. | Documentation forms and docs work. |
-| `good first issue` | A small, self-contained task with little repo knowledge needed. | Maintainers identify a suitable first contribution. |
-| `help wanted` | A task that needs community help, often larger than a first issue. | Maintainers welcome someone taking it on. |
-| `difficulty: easy`, `difficulty: medium`, `difficulty: hard` | A few hours, a day or two, or work requiring deep repo knowledge or design. | Maintainers estimate the task's difficulty; these complement the contributor labels. |
+| `good first issue` | A small, self-contained task meeting all five rules in [What makes a good first issue](#what-makes-a-good-first-issue). | Maintainers apply alongside `difficulty: easy` (audited with `scripts/gfi-audit.sh`). |
+| `help wanted` | A task that needs community help, often larger than a first issue. | Maintainers welcome someone taking it on; stays when `good first issue` is removed. |
+| `difficulty: easy`, `difficulty: medium`, `difficulty: hard` | A few hours, a day or two, or work requiring deep repo knowledge or design. | Required on every `good first issue` (`difficulty: easy`); complements `help wanted` on larger tasks. |
 | `question` | A request for clarification. | Maintainers triage a question rather than an implementation task. |
 | `duplicate` | Another issue or PR already covers the work. | Maintainers link the original discussion. |
 | `invalid`, `wontfix` | An invalid report or work the project will not take on. | Maintainers explain why the issue does not proceed. |

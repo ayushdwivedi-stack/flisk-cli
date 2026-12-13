@@ -71,7 +71,7 @@ export async function checkDockerVersions(exec: ExecAsync = execAsync): Promise<
   } catch {
     return {
       name: "Docker Versions",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Could not read Docker Engine/Compose versions - skipped version check",
     };
@@ -84,7 +84,7 @@ export async function checkDockerVersions(exec: ExecAsync = execAsync): Promise<
   if (!engine || !compose) {
     return {
       name: "Docker Versions",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: `Unrecognized Docker version output (engine "${engineRaw}", compose "${composeRaw}") - skipped version check`,
     };
@@ -148,7 +148,7 @@ export async function checkBun(exec: ExecAsync = execAsync): Promise<CheckResult
   if (!projectRoot) {
     return {
       name: "Bun",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Not in a project - skipping Bun check",
     };
@@ -157,7 +157,7 @@ export async function checkBun(exec: ExecAsync = execAsync): Promise<CheckResult
   if (!projectNeedsBun(discoverResourcesFromRoot(projectRoot))) {
     return {
       name: "Bun",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "No generated JS services - skipping Bun check",
     };

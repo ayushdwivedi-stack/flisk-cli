@@ -207,6 +207,35 @@ describe("mergeDistribution", () => {
 });
 
 describe("createInitialDistribution", () => {
+  it("leaves infrastructure databases out of the plan, but keeps the apps (#532)", () => {
+    const dist = createInitialDistribution([
+      makeResource("d2-web", "frontend"),
+      makeResource("m1", "mcp"),
+      makeResource("mysql", "bring-your-own", { framework: "mysql", image: "mysql:8.4" }),
+      makeResource("mydb", "database"),
+    ]);
+    expect(Object.keys(dist.apps)).toEqual(["d2-web", "m1"]);
+    expect(Object.keys(dist.apps["d2-web"]?.channels ?? {})).toEqual(
+      channelsForResource(makeResource("d2-web", "frontend")).map((c) => c.id),
+    );
+    expect(Object.keys(dist.apps.m1?.channels ?? {})).toEqual(
+      channelsForResource(makeResource("m1", "mcp")).map((c) => c.id),
+    );
+  });
+
+  it("merge does not re-add infrastructure and keeps entries the user filled in (#532)", () => {
+    const existing: DistributionFile = {
+      schemaVersion: 1,
+      apps: { m1: { channels: { npm: { status: "live", url: "https://m1" } } } },
+    };
+    const merged = mergeDistribution(existing, [
+      makeResource("m1", "mcp"),
+      makeResource("mysql", "bring-your-own", { framework: "mysql", image: "mysql:8.4" }),
+    ]);
+    expect(Object.keys(merged.apps)).toEqual(["m1"]);
+    expect(merged.apps.m1?.channels?.npm).toEqual({ status: "live", url: "https://m1" });
+  });
+
   it("sorts apps by resource name and selects channels by resource type (#161)", () => {
     const resources = [
       makeResource("zebra", "backend"),

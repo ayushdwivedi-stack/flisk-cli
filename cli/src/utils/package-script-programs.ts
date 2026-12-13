@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { commandProgram } from "./native-service.js";
 
 /**
@@ -69,6 +69,44 @@ export function readPackageScript(
     };
     const body = pkg.scripts?.[script];
     return typeof body === "string" && body.trim() !== "" ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `<name>` in `cwd` or any parent: where `bun run` and `npm run` look before PATH. */
+function findUpwards(cwd: string, name: string, exists: (path: string) => boolean): boolean {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (exists(join(dir, name))) return true;
+    if (dir === dirname(dir)) return false;
+  }
+}
+
+/** True when a package script can start `program` from an installed dependency (#474). */
+export function hasLocalBin(
+  cwd: string,
+  program: string,
+  exists: (path: string) => boolean,
+): boolean {
+  return ["", ".cmd", ".exe"].some((extension) =>
+    findUpwards(cwd, join("node_modules", ".bin", `${program}${extension}`), exists),
+  );
+}
+
+/** The install command to suggest when the service declares dependencies and none are installed. */
+export function pendingInstall(
+  cwd: string,
+  command: string,
+  exists: (path: string) => boolean,
+  readFile: (path: string) => string = (path) => readFileSync(path, "utf-8"),
+): string | null {
+  const manager = commandProgram(command);
+  if (!manager || !["bun", "npm", "pnpm", "yarn"].includes(manager)) return null;
+  if (exists(join(cwd, "node_modules"))) return null;
+  try {
+    const pkg = JSON.parse(readFile(join(cwd, "package.json"))) as Record<string, object>;
+    const declared = { ...pkg.dependencies, ...pkg.devDependencies };
+    return Object.keys(declared).length > 0 ? `${manager} install` : null;
   } catch {
     return null;
   }

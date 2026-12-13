@@ -5,6 +5,7 @@ import { join } from "node:path";
 import chalk from "chalk";
 import { Command } from "commander";
 import { hasVerdaccioLicense } from "../../generator/extension-fetch.js";
+import { DEFAULT_OPTIONAL_INFRA } from "../../generator/project-config.js";
 import { readProjectConfig } from "../../generator/template-engine.js";
 import type { JsonCommandResult, ProjectConfig } from "../../types/index.js";
 import { assertValid } from "../../utils/command-helpers.js";
@@ -57,6 +58,18 @@ export async function toggleInfraService(
   assertValid(validation);
 
   const config = readProjectConfig(projectRoot);
+  const rawRuntime = (
+    JSON.parse(readFileSync(join(projectRoot, ".flisk", PROJECT_JSON), "utf-8")) as {
+      runtime?: string;
+    }
+  ).runtime;
+
+  if (enabled && rawRuntime === "local") {
+    throw new FliskError(
+      `Infrastructure service "${service}" is not available in a local-process project.`,
+      ["Switch to a Docker/Tilt runtime or drop `enable-infra`."],
+    );
+  }
 
   // Runtime validation: ensure service is a valid key of optional_infra
   if (!isOptionalInfraKey(service, config)) {
@@ -122,7 +135,13 @@ export async function toggleInfraService(
   }
 
   const rawProject = rawProjectValue as Record<string, unknown>;
-  const rawOptionalInfra = rawProject.optional_infra;
+  // A trimmed local-runtime file omits `optional_infra` (#119): fall back to the defaults
+  // instead of refusing, so enabling a service adds the block with the current defaults.
+  let rawOptionalInfra = rawProject.optional_infra;
+  if (rawOptionalInfra === undefined) {
+    rawOptionalInfra = JSON.parse(JSON.stringify(DEFAULT_OPTIONAL_INFRA));
+    rawProject.optional_infra = rawOptionalInfra;
+  }
 
   if (
     typeof rawOptionalInfra !== "object" ||
@@ -154,6 +173,10 @@ export function infraToggleCommand(
     .argument("<service>", "Service name (monitoring, elk, debezium, golden_image, verdaccio)")
     .showHelpAfterError(`\nThe service is one of: ${OPTIONAL_INFRA_SERVICES.join(", ")}.`)
     .option("--dry-run", "Show the planned change without writing project.json")
+    .addHelpText(
+      "after",
+      `\nExamples:\n  flisk config ${name} monitoring --dry-run\n  flisk config ${name} monitoring`,
+    )
     .option(
       "--ignore-version",
       "Continue even if the CLI does not match the project's version requirements",

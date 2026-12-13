@@ -25,7 +25,7 @@ flisk() { node "$root/cli/bin/flisk.js" "$@"; }
 
 uvicorn_pid=""
 cleanup() {
-  [ -n "$uvicorn_pid" ] && kill "$uvicorn_pid" >/dev/null 2>&1 || true
+  [[ -n "$uvicorn_pid" ]] && kill "$uvicorn_pid" >/dev/null 2>&1 || true
   pkill -f "tilt up.*/${proj}/" >/dev/null 2>&1 || true
   docker ps -aq --filter "name=^${proj}[-_]" | xargs -r docker rm -f >/dev/null 2>&1 || true
   docker network ls --format '{{.Name}}' | grep -E "^${proj}_" | xargs -r docker network rm >/dev/null 2>&1 || true
@@ -50,7 +50,7 @@ wait_healthy() {
   local status=000
   for _ in $(seq 1 "${VERIFY_WAIT_SECONDS:-900}"); do
     status="$(curl -s -o /dev/null -m 3 -w '%{http_code}' -H "Host: $host" "http://127.0.0.1:$http_port$health" || true)"
-    [ "$status" = "200" ] && return 0
+    [[ "$status" = "200" ]] && return 0
     sleep 1
   done
   echo "FAIL: GET $health -> $status after ${VERIFY_WAIT_SECONDS:-900}s" >&2
@@ -90,7 +90,7 @@ base_port=$((36000 + RANDOM % 2000))
 (cd "$work/$svc" && PORT="$base_port" nohup uvx --python 3.12 --with fastapi --with uvicorn uvicorn main:app --app-dir src --port "$base_port" --reload --reload-dir src >"$work/uvicorn.log" 2>&1) &
 uvicorn_pid=$!
 for _ in $(seq 1 120); do
-  [ "$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://127.0.0.1:$base_port/health" || true)" = "200" ] && break
+  [[ "$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://127.0.0.1:$base_port/health" || true)" = "200" ]] && break
   sleep 1
 done
 python3 "$root/tests/e2e/journeys/dev-loop/python-dev-loop-probe.py" "$work/$svc/src/main.py" "$base_port" localhost "/" - "$edits"

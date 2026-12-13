@@ -68,8 +68,7 @@ export function formatAgentToolCalls(body) {
     });
     return lines;
 }
-/** GET with node:http because fetch silently drops a custom Host header, which is what Traefik routes on. */
-export function httpGet(url, headers, timeoutMs) {
+function httpGetWithHeaders(url, headers, timeoutMs) {
     return new Promise((resolve, reject) => {
         // One signal covers the connection and the body read, so a hung agent cannot block the CLI.
         const req = http.get(url, { headers, signal: AbortSignal.timeout(timeoutMs) }, (res) => {
@@ -81,12 +80,18 @@ export function httpGet(url, headers, timeoutMs) {
                     ok: status >= 200 && status < 300,
                     status,
                     text: Buffer.concat(chunks).toString("utf-8"),
+                    headers: res.headers,
                 });
             });
             res.on("error", reject);
         });
         req.on("error", reject);
     });
+}
+/** GET with node:http because fetch silently drops a custom Host header, which is what Traefik routes on. */
+export async function httpGet(url, headers, timeoutMs) {
+    const { ok, status, text } = await httpGetWithHeaders(url, headers, timeoutMs);
+    return { ok, status, text };
 }
 /**
  * Agent containers publish no host port; the only way in is the Traefik route that `flisk status` prints as `url`
@@ -113,7 +118,7 @@ export function agentSessionListRequest(routeUrl) {
 export async function fetchAgent(request, timeoutMs = AGENT_REQUEST_TIMEOUT_MS) {
     let reply;
     try {
-        reply = await httpGet(request.url, request.headers, timeoutMs);
+        reply = await httpGetWithHeaders(request.url, request.headers, timeoutMs);
     }
     catch {
         return { kind: "not-running" };
@@ -128,7 +133,7 @@ export async function fetchAgent(request, timeoutMs = AGENT_REQUEST_TIMEOUT_MS) 
         isJson = false;
     }
     if (reply.ok)
-        return { kind: "ok", body };
+        return { kind: "ok", body, headers: reply.headers };
     // Traefik answers 502/503/504 when the route has no live container and a plain-text 404 when it has no route at
     // all. An agent's own errors are JSON, so a non-JSON 404 is the gateway, not the agent.
     if ([502, 503, 504].includes(reply.status) || (reply.status === 404 && !isJson)) {

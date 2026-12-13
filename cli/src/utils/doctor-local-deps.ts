@@ -222,7 +222,7 @@ export function checkWorktreeEnv(
   if (!hint) {
     return {
       name: "Worktree .env",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "No copyable .env found in another git worktree",
     };

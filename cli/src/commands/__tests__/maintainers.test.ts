@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createTempDir, runFlisk } from "../../test-support/index.js";
 import { runMaintainersCheck } from "../maintainers.js";
 
 function check(table: string | null) {
@@ -20,6 +21,14 @@ function check(table: string | null) {
 const header = "| Name | GitHub id | Company |\n| --- | --- | --- |\n";
 
 describe("flisk maintainers check", () => {
+  it("shows examples for the default file and an explicit path", () => {
+    const result = runFlisk(["maintainers", "check", "--help"], { cwd: createTempDir() });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/^Examples:$/m);
+    expect(result.stdout).toMatch(/^ {2}flisk maintainers check$/m);
+    expect(result.stdout).toContain("flisk maintainers check docs/project/MAINTAINERS.md");
+  });
+
   it("fails with missing counts when short of the bar", () => {
     const result = check(`${header}| Ada | ada | Acme |\n`);
     expect(result.exitCode).toBe(1);

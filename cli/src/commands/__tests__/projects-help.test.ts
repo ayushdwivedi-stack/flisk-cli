@@ -9,4 +9,5 @@ it("shows examples in projects help", () => {
   projectsCommand.outputHelp();
   expect(help).toContain("Examples:");
   expect(help).toContain("flisk projects --check");
+  expect(help).toContain("With --prune: delete without asking");
 });

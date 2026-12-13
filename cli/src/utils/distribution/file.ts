@@ -17,7 +17,7 @@ import {
   type DistributionApp,
   type DistributionFile,
 } from "./channels.js";
-import { channelsForResource } from "./tools.js";
+import { channelsForResource, isInfrastructureResource } from "./tools.js";
 
 /** Reads distribution.json, or null when the project has none. Throws a FliskError when it is malformed. */
 export function readDistributionFile(projectRoot: string): DistributionFile | null {
@@ -109,10 +109,14 @@ export function mergeDistribution(
   return { ...existing, schemaVersion: 1, apps: sorted };
 }
 
-/** The initial distribution.json for these resources: only channels that fit each resource's type. */
+/**
+ * The initial distribution.json for these resources: only channels that fit each resource's type.
+ * Infrastructure (databases and caches) gets no app entry, since it has nothing to list.
+ */
 export function createInitialDistribution(resources: DiscoveredResource[]): DistributionFile {
   const apps: Record<string, DistributionApp> = {};
   for (const resource of [...resources].sort((a, b) => a.name.localeCompare(b.name))) {
+    if (isInfrastructureResource(resource)) continue;
     const channels: Record<string, ChannelEntry> = {};
     for (const channel of channelsForResource(resource)) {
       channels[channel.id] = { status: "todo" };

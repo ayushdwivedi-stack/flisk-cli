@@ -17,7 +17,7 @@ import { installServiceDependencies } from "../../utils/one-command.js";
 import { isWindows } from "../../utils/platform.js";
 import { discoverResourcesWithProblems } from "../../utils/services.js";
 import { findOnPath } from "../../utils/which.js";
-import { commandFailureTail, installFailureSuggestions, nextSteps, recoveryMessage, whereToOpen, } from "./recovery.js";
+import { commandFailureTail, installFailureSuggestions, localInstallPlan, nextSteps, recoveryMessage, whereToOpen, } from "./recovery.js";
 /** Builds one report from the plan and whatever the run wrote, so both routes share a shape. */
 export function createJsonData(answers, projectDir, steps, resources, next, dryRun) {
     return {
@@ -142,17 +142,19 @@ export function dryRunResult(answers, projectDir, steps, options = {}) {
         console.log("\nAfter scaffolding:");
         if (answers.runtime === "local") {
             const installs = [];
-            if (answers.frontend)
-                installs.push({ dir: LOCAL_FRONTEND_DIR, command: "npm install" });
+            if (answers.frontend) {
+                installs.push({ dir: LOCAL_FRONTEND_DIR, install: "npm install", run: "" });
+            }
             if (answers.backend) {
                 const command = localBackendInstall(answers.backend.language);
                 if (command)
-                    installs.push({ dir: LOCAL_BACKEND_DIR, command });
+                    installs.push({ dir: LOCAL_BACKEND_DIR, install: command, run: "" });
             }
-            for (const { dir, command } of installs) {
-                const program = splitCommand(command)[0];
+            for (const { dir, install } of localInstallPlan(installs)) {
+                const program = splitCommand(install)[0];
                 const missing = program && !findOnPath(program) ? ` (missing: ${program})` : "";
-                console.log(`(cd ./${answers.name}/${dir} && ${command})${missing}`);
+                const folder = dir === "." ? `./${answers.name}` : `./${answers.name}/${dir}`;
+                console.log(`(cd ${folder} && ${install})${missing}`);
             }
             console.log(`(cd ./${answers.name} && flisk up)`);
         }
@@ -286,9 +288,7 @@ export async function installServices(projectDir, answers, services) {
     if (answers.runtime === "local") {
         // npm falls back to the default language's package manager when it is missing; the others
         // run exactly as the generator printed them.
-        for (const service of services) {
-            if (!service.install)
-                continue;
+        for (const service of localInstallPlan(services)) {
             const words = splitCommand(service.install);
             const wanted = words[0] ?? "npm";
             const program = wanted === "npm" && !findOnPath("npm") ? (defaultInstall.split(" ")[0] ?? "npm") : wanted;

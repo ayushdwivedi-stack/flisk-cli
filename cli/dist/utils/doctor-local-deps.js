@@ -161,7 +161,7 @@ export function checkWorktreeEnv(projectRoot = findProjectRoot() ?? process.cwd(
     if (!hint) {
         return {
             name: "Worktree .env",
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "No copyable .env found in another git worktree",
         };

@@ -3,6 +3,17 @@
 import { expect, it } from "vitest";
 import { reposCommand } from "../repos.js";
 
+it("shows text and JSON examples in repos list help", () => {
+  let help = "";
+  const list = reposCommand.commands.find((command) => command.name() === "list");
+  expect(list).toBeDefined();
+  list?.configureOutput({ writeOut: (text) => (help += text) });
+  list?.outputHelp();
+  expect(help).toMatch(/^Examples:$/m);
+  expect(help).toMatch(/^ {2}flisk repos list$/m);
+  expect(help).toContain("flisk repos list --json");
+});
+
 it("shows configuration and examples in repos clone help", () => {
   let help = "";
   const clone = reposCommand.commands.find((command) => command.name() === "clone");

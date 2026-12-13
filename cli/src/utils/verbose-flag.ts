@@ -17,7 +17,8 @@ import type { CommandOptionSpec, CommandSpec } from "../commands/command-specs.j
 const ROOT_OPTIONS: readonly CommandOptionSpec[] = [
   { flags: "--verbose", description: "" },
   { flags: "--template <name>", description: "" },
-  { flags: "--project <dir>", description: "" },
+  { flags: "--dir <path>", description: "" },
+  { flags: "--project <path>", description: "" },
 ];
 
 /** What consumes the rest of argv once the first operand is not a known subcommand. */

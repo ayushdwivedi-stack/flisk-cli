@@ -4,7 +4,12 @@ import type { ColimaDiskReport } from "./colima-disk.js";
 import type { DockerBuildCacheReport, DockerUsageReport } from "./docker-build-cache.js";
 import { type RankedFix } from "./doctor-fix-first.js";
 import type { DoctorCheckProgress } from "./doctor-runner.js";
-import { SCHEMA_VERSION } from "./machine-output.js";
+/**
+ * Doctor `--json` envelope version. Bumped from 1 to 2 when skipped checks stopped
+ * reporting `didPass: true` (they now use `didPass: null` and `status: "skipped"`).
+ * Other CLI `--json` commands still use `SCHEMA_VERSION` from machine-output.
+ */
+export declare const DOCTOR_SCHEMA_VERSION: 2;
 export interface DoctorError {
     code: "USAGE" | "INTERNAL" | "ENV_UNREADABLE";
     message: string;
@@ -15,7 +20,7 @@ export interface DoctorSummary {
     failed: number;
 }
 export interface DoctorReport {
-    schemaVersion: typeof SCHEMA_VERSION;
+    schemaVersion: typeof DOCTOR_SCHEMA_VERSION;
     data: {
         ready: boolean;
         inProject: boolean;
@@ -86,7 +91,7 @@ export declare function collectDoctorChecks(machineChecks: DoctorCheck[], projec
  * from reading placeholder values (`inProject: false`, `checks: []`) as measurements, the same shape `logs` uses.
  */
 export interface DoctorUsageReport {
-    schemaVersion: typeof SCHEMA_VERSION;
+    schemaVersion: typeof DOCTOR_SCHEMA_VERSION;
     data: null;
     errors: DoctorError[];
 }

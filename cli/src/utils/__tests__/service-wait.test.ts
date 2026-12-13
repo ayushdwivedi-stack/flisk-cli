@@ -36,6 +36,42 @@ describe("waitForServices", () => {
     expect(result.unhealthy).toEqual([]);
   });
 
+  it("is not ready while a service of the project is stopped, and names it", async () => {
+    const result = await waitForServices(
+      [makeResource("api", "backend"), makeResource("w1", "backend")],
+      [],
+      0,
+      { snapshot: snapshots({ states: { api: state("stopped"), w1: state("ready") } }) },
+    );
+
+    expect(result.ready).toBe(false);
+    expect(result.unhealthy).toEqual(["api"]);
+    expect(result.message).toContain("api");
+  });
+
+  it("does not wait for a stopped service that a bare wait may skip, and counts only healthy ones", async () => {
+    const result = await waitForServices(
+      [makeResource("api", "backend"), makeResource("w1", "backend")],
+      [],
+      0,
+      {
+        snapshot: snapshots({ states: { api: state("stopped"), w1: state("ready") } }),
+        mayBeStopped: new Set(["api"]),
+      },
+    );
+
+    expect(result.ready).toBe(true);
+    expect(result.message).toBe("1 of 2 services are healthy.");
+  });
+
+  it("uses the singular for one healthy service", async () => {
+    const result = await waitForServices([makeResource("api", "backend")], [], 0, {
+      snapshot: snapshots({ states: { api: state("ready") } }),
+    });
+
+    expect(result.message).toBe("1 service is healthy.");
+  });
+
   it("keeps looking until a starting service becomes ready", async () => {
     const snapshot = vi
       .fn()

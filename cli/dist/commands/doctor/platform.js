@@ -1,9 +1,11 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { WEBCONTAINER_DOCS, WEBCONTAINER_UP_MESSAGE, } from "../../utils/agent-host.js";
+import { checkNativeCommands } from "../../utils/doctor-native.js";
 import { printDoctorResults } from "../../utils/doctor-render.js";
 import { createDoctorReport } from "../../utils/doctor-report.js";
 import { createHostPortPlan } from "../../utils/host-port-plan.js";
+import { findNativeProject } from "../../utils/native-project.js";
 import { NATIVE_WINDOWS_NEXT_STEP } from "../../utils/native-windows.js";
 import { findProjectRoot, getBuildCommit } from "../../utils/paths.js";
 import { checkRequiredSecrets } from "../../utils/service-config-checks.js";
@@ -21,6 +23,8 @@ export async function runNativeWindowsDoctor(options, host) {
         fix: NATIVE_WINDOWS_NEXT_STEP,
     };
     const windowsRoot = findProjectRoot();
+    // A local-process project runs on native Windows even though Docker stacks do not (#597).
+    const nativeProject = findNativeProject();
     const windowsChecks = [
         nativeWindowsFinding,
         checkWindowsRuntimeTools(),
@@ -28,6 +32,7 @@ export async function runNativeWindowsDoctor(options, host) {
         await checkWindowsHostConfiguration(),
         // The Windows report returns early; the secret-bridge warning still applies in a project.
         ...(windowsRoot ? [checkRequiredSecrets(windowsRoot, undefined, process.env)] : []),
+        ...(nativeProject ? [checkNativeCommands(nativeProject.resources)] : []),
     ];
     let windowsPortPlan = null;
     try {

@@ -1,4 +1,4 @@
-import { createRootProgram } from "../program-root.js";
+import { createRootProgram, standardizeCommandHelp } from "../program-root.js";
 import { FliskError } from "../utils/errors.js";
 /** The module and export that owns each top-level command. */
 export const LAZY_COMMANDS = {
@@ -67,6 +67,7 @@ export async function runLazyCommand(spec, argv) {
     }
     const program = createRootProgram();
     program.addCommand(command);
+    standardizeCommandHelp(program);
     // `cli.ts` passes the user arguments (process.argv.slice(2)); `{ from: "user" }`
     // parses exactly those, with no executable or script path in front.
     await program.parseAsync([...argv], { from: "user" });

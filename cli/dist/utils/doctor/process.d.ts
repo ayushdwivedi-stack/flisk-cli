@@ -67,13 +67,17 @@ export declare function probeHostPort(port: number): Promise<PortState>;
  * Turns health-URL probes into a doctor result.
  *
  * "Nothing answered" (connection refused or timeout on every probe) means the
- * stack is down or Traefik never bound :80, so the check is skipped. Any HTTP
- * response counts as an answer, including a 404 or 502 from Traefik: that means
- * the ingress is up and the service behind it is not reachable, which is a
- * failure. Treating only 2xx as "responded" reported a running Traefik with no
- * route as "Traefik never bound :80" and skipped the check.
+ * stack is down or Traefik never bound the ingress port, so the check is
+ * skipped. Any HTTP response counts as an answer, including a 404 or 502 from
+ * Traefik: that means the ingress is up and the service behind it is not
+ * reachable, which is a failure. Treating only 2xx as "responded" reported a
+ * running Traefik with no route as "Traefik never bound" and skipped the check.
+ *
+ * `ingressPort` is the port the running stack actually chose (the ping port):
+ * when 80 was taken, Flisk falls back (for example to 8080), and the hint must
+ * name that port, not :80 (#698). It defaults to 80 for callers that do not know.
  */
-export declare function summarizeServiceProbes(probes: HealthProbe[]): CheckResult;
+export declare function summarizeServiceProbes(probes: HealthProbe[], ingressPort?: number): CheckResult;
 /**
  * Summarizes the read-only smoke checks. A 404 here usually means the service never registered the route its service.json
  * names, which the health ping cannot see because /health answers regardless.

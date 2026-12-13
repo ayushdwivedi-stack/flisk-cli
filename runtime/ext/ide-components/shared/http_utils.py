@@ -204,6 +204,13 @@ class BaseIDEHandler(BaseHTTPRequestHandler):
         result = result.replace('{sidebar}', sidebar_html)
         result = result.replace('{content}', content)
         result = result.replace('{scripts}', scripts)
+        result = result.replace('{active_browser}', '')
+        result = result.replace('{active_viewer}', '')
+        result = result.replace('{active_inspector}', '')
+        result = result.replace('{active_terminal}', '')
+        result = result.replace('{files_available}', 'true')
+        result = result.replace('{viewer_available}', 'true')
+        result = result.replace('{terminal_available}', 'true')
         
         return result
     

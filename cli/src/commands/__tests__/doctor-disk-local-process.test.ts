@@ -113,7 +113,7 @@ describe("doctor Disk Space check in a local-process project (#3706)", () => {
     const report = await runDoctor();
     const disk = diskCheck(report);
 
-    expect(disk).toMatchObject({ didPass: false, isWarning: true });
+    expect(disk).toMatchObject({ didPass: true, isWarning: true });
     expect(disk.message).toMatch(/^1\.5 GiB free on this machine/);
     expect(disk.fix).toContain("Local processes write logs");
     expect(String(disk.fix).toLowerCase()).not.toContain("docker");

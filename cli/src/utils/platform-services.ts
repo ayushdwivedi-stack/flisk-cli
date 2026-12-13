@@ -50,6 +50,35 @@ function wantsSharedPostgres(resource: DiscoveredResource, databaseNames: string
 export function evaluatePlatformServiceNeeds(
   resources: readonly DiscoveredResource[],
 ): PlatformServiceNeeds {
+  const databaseNames = resources
+    .filter((resource) => resource.config?.appType === "database")
+    .map((r) => r.name);
+  const postgresUsers = resources
+    .filter(
+      (resource) =>
+        databaseNames.includes(resource.name) || wantsSharedPostgres(resource, databaseNames),
+    )
+    .map((r) => r.name);
+
+  if (resources.length > 0 && isNativeProject(resources)) {
+    const nativeDatabaseUsers = [...new Set(postgresUsers)].sort(byCodeUnit);
+    return {
+      gateway: {
+        isNeeded: false,
+        users: [],
+        reason: "local processes: use each service's localhost URL",
+      },
+      database: {
+        isNeeded: nativeDatabaseUsers.length > 0,
+        users: nativeDatabaseUsers,
+        reason:
+          nativeDatabaseUsers.length > 0
+            ? `used by ${nativeDatabaseUsers.length} ${nativeDatabaseUsers.length === 1 ? "resource" : "resources"}`
+            : "no database resource and no dependsOn postgres",
+      },
+    };
+  }
+
   // A `database` resource only names the shared Postgres: it has no route and nothing else to start.
   const others = resources
     .filter((resource) => !isBringYourOwn(resource) && resource.config?.appType !== "database")
@@ -64,15 +93,6 @@ export function evaluatePlatformServiceNeeds(
     .map((r) => r.name);
   const routed = resources
     .filter((resource) => isBringYourOwn(resource) && resource.config?.exposeViaProxy !== false)
-    .map((r) => r.name);
-  const databaseNames = resources
-    .filter((resource) => resource.config?.appType === "database")
-    .map((r) => r.name);
-  const postgresUsers = resources
-    .filter(
-      (resource) =>
-        databaseNames.includes(resource.name) || wantsSharedPostgres(resource, databaseNames),
-    )
     .map((r) => r.name);
 
   const gatewayUsers = [...others, ...routed].sort(byCodeUnit);

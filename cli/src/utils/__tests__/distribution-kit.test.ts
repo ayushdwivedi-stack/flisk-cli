@@ -30,6 +30,23 @@ describe("slugify", () => {
 });
 
 describe("buildKit warnings", () => {
+  it("warns about dangling sources and still lists tools", ({ skip }) => {
+    const root = createTempDir();
+    fs.writeFileSync(path.join(root, "tools.ts"), 'server.tool("lookup")');
+    try {
+      fs.symlinkSync("missing.ts", path.join(root, "dangling.ts"), "file");
+    } catch (error) {
+      if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
+        skip("Windows symlink privileges are unavailable");
+      }
+      throw error;
+    }
+
+    const kit = buildKit({ ...makeResource("helper", "mcp"), path: root }, null);
+    expect(kit.warnings).toContain("Skipped unreadable source: dangling.ts");
+    expect(kit.files.some((file) => file.content.includes("lookup"))).toBe(true);
+  });
+
   it("warns when tagline or description is missing", () => {
     const kit = buildKit(makeResource("helper", "mcp"), { schemaVersion: 1, apps: {} });
     expect(kit.warnings).toContain('No tagline: add "tagline" for helper in distribution.json.');

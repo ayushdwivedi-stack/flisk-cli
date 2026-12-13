@@ -73,6 +73,32 @@ describe("flisk projects --stale --prune confirmation", () => {
     Object.defineProperty(process.stdin, "isTTY", { value: originalTty, configurable: true });
   });
 
+  it.each([false, true].flatMap((json) => [false, true].map((prune) => ({ json, prune }))))(
+    "refuses an incomplete Docker inventory (JSON: $json, prune: $prune)",
+    async ({ json, prune }) => {
+      mocks.findStaleProjects.mockResolvedValue({
+        staleProjects: [],
+        totalProjects: 0,
+        dockerQueryFailed: true,
+      });
+      const result = await runProjects(
+        ["--stale", ...(prune ? ["--prune", "--yes"] : []), ...(json ? ["--json"] : [])],
+        false,
+      );
+      expect(result.status).toBe(1);
+      expect(result.stdout + result.stderr).toContain("Docker could not be queried");
+      expect(result.stdout + result.stderr).not.toContain("No stale projects found");
+      if (json) {
+        expect(parseEnvelope(result.stdout)).toMatchObject({
+          data: null,
+          errors: [{ code: "DOCKER_NOT_RESPONDING" }],
+        });
+      }
+      expect(mocks.pruneStaleProjects).not.toHaveBeenCalled();
+      expect(mocks.promptConfirm).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     ["no terminal", ["--stale", "--prune"], false],
     ["--json", ["--stale", "--prune", "--json"], true],

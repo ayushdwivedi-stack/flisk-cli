@@ -1,6 +1,6 @@
 # Docker Compose Real-World Import Validation & Findings
 
-**Issue:** [#3299](https://github.com/flisk-sh/flisk/issues/3299)  
+**Issue:** `#3299` (historical flisk-sh/flisk reference)
 **Date:** 2026-11-10  
 **Tested with:** Flisk CLI v1.4.47, `flisk-import` v0.18.2, Docker Engine 29.8.2, Docker Compose v5.5.1 on macOS Darwin arm64 (Apple M4).  
 **Target:** Validate `flisk import` against real-world, open-source multi-service Docker Compose projects, identifying what imports cleanly, what is approximated or dropped, and what requires manual adjustment.

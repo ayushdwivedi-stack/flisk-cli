@@ -22,11 +22,11 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "--services",
-                description: "Include list of services in each stack",
+                description: "Include the list of resources in each stack",
                 defaultValue: false,
             },
             {
-                flags: "--stack <name>",
+                flags: "-s, --stack <stack>",
                 description: "Only show this stack",
             },
             {
@@ -77,7 +77,7 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "-t, --type <type>",
-                description: "Filter resources by type",
+                description: "Filter resources by type: backend, frontend, worker, mcp, agent, bring-your-own, inference, database, queue, storage, mail, payment, sdk, library (filter only), migrator (filter only); byo (alias for bring-your-own)",
             },
             {
                 flags: "--no-stack",
@@ -105,7 +105,7 @@ export const COMMAND_SPECS = [
     {
         name: "projects",
         path: ["projects"],
-        description: "Show project information and configuration status",
+        description: "Show project information and configuration status. Outside a project it lists the Flisk projects running on this machine and exits 0. --check exits 1 when there is no project or it is incomplete; with --stale it exits 0 when no stale projects are found",
         aliases: ["info"],
         hidden: false,
         hasAction: true,
@@ -116,8 +116,12 @@ export const COMMAND_SPECS = [
         options: [
             {
                 flags: "-y, --yes",
-                description: "Skip prompts and confirmations; use defaults",
+                description: "With --prune: delete without asking",
                 defaultValue: false,
+            },
+            {
+                flags: "--project <path>",
+                description: "Use the Flisk project in this folder (default: the current project)",
             },
             {
                 flags: "--check",
@@ -204,7 +208,7 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "--only <services...>",
-                description: "Start only these services plus what the Tiltfile enables for them (their dependsOn services and shared infrastructure). With a stack, names must belong to that stack; dependencies may cross stacks",
+                description: "Start only these services plus what the Tiltfile enables for them (their dependsOn services and shared infrastructure). Names are space- or comma-separated. With a stack, names must belong to that stack; dependencies may cross stacks",
             },
             {
                 flags: "--profile <names...>",
@@ -377,6 +381,10 @@ export const COMMAND_SPECS = [
                         description: "Skip the icon-512.png check",
                     },
                     {
+                        flags: "--timeout <seconds>",
+                        description: "Limit for each request; a request that reaches it is not retried and ends the check (default: 10)",
+                    },
+                    {
                         flags: "--json",
                         description: "Print the report as a JSON envelope",
                         defaultValue: false,
@@ -470,7 +478,7 @@ export const COMMAND_SPECS = [
             {
                 flags: "--tail <n>",
                 description: "Number of most recent lines to return",
-                defaultValue: "200",
+                defaultValue: 200,
             },
             {
                 flags: "--since <duration>",
@@ -486,7 +494,7 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "--after <cursor>",
-                description: "Only lines with a sequence number greater than this cursor, returned as data.nextCursor by a previous --json read",
+                description: "Only lines with a sequence number greater than this cursor (0 to 9007199254740991), returned as data.nextCursor by a previous --json read",
             },
             {
                 flags: "--source <source>",
@@ -494,7 +502,7 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "--run <run>",
-                description: "Only one run of each local-process service: current, previous, or a run id",
+                description: "Run of each local-process service: current (default), previous, or a run id",
             },
             {
                 flags: "--unhealthy",
@@ -534,7 +542,7 @@ export const COMMAND_SPECS = [
             {
                 flags: "--timeout <seconds>",
                 description: "How long to wait before giving up",
-                defaultValue: "1800",
+                defaultValue: 1800,
             },
             {
                 flags: "--json",
@@ -579,6 +587,10 @@ export const COMMAND_SPECS = [
                 defaultValue: false,
             },
             {
+                flags: "--project <path>",
+                description: "Use the Flisk project in this folder (default: the current project)",
+            },
+            {
                 flags: "--dry-run",
                 description: "List the generated files and what would be written, without changing the project",
                 defaultValue: false,
@@ -603,7 +615,7 @@ export const COMMAND_SPECS = [
     {
         name: "export",
         path: ["export"],
-        description: "Write render.yaml, wrangler.toml or a standalone docker-compose.yml from service.json; never deploys or calls a cloud API (runs flisk-export)",
+        description: "Write render.yaml, wrangler.toml, a standalone docker-compose.yml or Sevalla Terraform files from service.json; never deploys or calls a cloud API (runs flisk-export)",
         aliases: [],
         hidden: false,
         hasAction: true,
@@ -618,6 +630,10 @@ export const COMMAND_SPECS = [
                 defaultValue: false,
             },
             {
+                flags: "--json",
+                description: "Print one JSON envelope with the exporter output",
+            },
+            {
                 flags: "-V, --version",
                 description: "Print the flisk version",
             },
@@ -625,12 +641,16 @@ export const COMMAND_SPECS = [
         arguments: [
             {
                 name: "args",
-                description: "Passed to flisk-export: render [dir] [--resource <name>] [--out <dir>] [--force] | wrangler [dir] --resource <name> [--route <host>] [--out <dir>] [--allow-non-worker] [--force] | compose [dir] [--out <dir>] [--force] [--check]",
+                description: "Passed to flisk-export: render [dir] [--resource <name>] [--out <dir>] [--force] | wrangler [dir] --resource <name> [--route <host>] [--out <dir>] [--allow-non-worker] [--force] | compose [dir] [--out <dir>] [--force] [--check] | sevalla [dir] [--resource <name>] [--location <id>] [--out <dir>] [--force]",
                 required: false,
                 variadic: true,
             },
         ],
-        helpTexts: {},
+        helpTexts: {
+            after: [
+                "\nNotes:\n  --check and --force cannot be used together.\n\nExamples:\n  flisk export render\n  flisk export wrangler --resource api --dry-run\n  flisk export compose --out ./out\n  flisk export sevalla --dry-run",
+            ],
+        },
         subcommands: [],
     },
     {
@@ -682,7 +702,11 @@ export const COMMAND_SPECS = [
                 variadic: true,
             },
         ],
-        helpTexts: {},
+        helpTexts: {
+            after: [
+                "\nExamples:\n  flisk import --dry-run\n  flisk import ./my-app --yes\n  flisk import tiltfile --dry-run",
+            ],
+        },
         subcommands: [
             {
                 name: "compose",
@@ -799,6 +823,10 @@ export const COMMAND_SPECS = [
         allowExcessArguments: false,
         options: [
             {
+                flags: "--project <path>",
+                description: "Use the Flisk project in this folder (default: the current project)",
+            },
+            {
                 flags: "--print",
                 description: "Print the frontend URL without opening a browser",
             },
@@ -856,13 +884,12 @@ export const COMMAND_SPECS = [
                 defaultValue: true,
             },
             {
-                flags: "--stack <name>",
-                description: "Only report services in this stack",
+                flags: "--no-stacks",
+                description: "Hide stack information",
             },
             {
-                flags: "--resources",
-                description: "Show all discovered resources",
-                defaultValue: false,
+                flags: "-s, --stack <stack>",
+                description: "Only report services in this stack",
             },
             {
                 flags: "--tilt",
@@ -892,7 +919,7 @@ export const COMMAND_SPECS = [
         arguments: [],
         helpTexts: {
             after: [
-                "\nExamples:\n  flisk status\n  flisk status --resources\n  flisk status --unhealthy\n  flisk status --usage\n  flisk status --json\n  flisk status --strict",
+                "\nExamples:\n  flisk status\n  flisk status --unhealthy\n  flisk status --usage\n  flisk status --json\n  flisk status --strict",
             ],
         },
         subcommands: [],
@@ -983,13 +1010,17 @@ export const COMMAND_SPECS = [
                 defaultValue: false,
             },
             {
+                flags: "--project <path>",
+                description: "Use the Flisk project in this folder (default: the current project)",
+            },
+            {
                 flags: "-t, --type <type>",
-                description: "Resource type: backend, frontend, worker, mcp, agent, inference, bring-your-own, database, queue, storage, mail, payment, sdk",
+                description: "Resource type: backend, frontend, worker, mcp, agent, bring-your-own, inference, database, queue, storage, mail, payment, sdk (register an existing package with a service.json)",
                 defaultValue: "backend",
             },
             {
                 flags: "--framework <id>",
-                description: "Framework: frontend react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next; backend hono (default), express, elysia, fastify, nestjs, koa, h3 (list them with --frameworks); database postgres (default, the shared Flisk Postgres), redis, qdrant, minio, mlflow, mysql, mongodb, clickhouse; queue nats (default), rabbitmq",
+                description: "Framework: frontend react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next; backend hono (default), express, elysia, fastify, nestjs, koa, h3 (list them with --frameworks); database postgres (default, the shared Flisk Postgres), redis, qdrant, mlflow, mysql, mongodb, clickhouse; queue nats (default), rabbitmq; storage minio (default); mail mailpit (default); payment stripe-mock (default)",
             },
             {
                 flags: "--frameworks",
@@ -1046,7 +1077,7 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "--base-path <path>",
-                description: "Base path for frontend routing (e.g., /storefront). Default is the resource name: web in stack app uses /web. Frontend only.",
+                description: "Base path for frontend routing (e.g., /storefront). Default is the resource name: web in stack app uses /web. Frontend only",
             },
             {
                 flags: "--feature <feature...>",
@@ -1071,6 +1102,11 @@ export const COMMAND_SPECS = [
                 defaultValue: false,
             },
             {
+                flags: "--force",
+                description: "Rename or overwrite an existing resource at the target path",
+                defaultValue: false,
+            },
+            {
                 flags: "--dry-run",
                 description: "Preview the resource and files without writing or reserving a port",
                 defaultValue: false,
@@ -1091,7 +1127,7 @@ export const COMMAND_SPECS = [
         ],
         helpTexts: {
             after: [
-                "\nExamples:\n  flisk resource api\n  flisk resource api --language python\n  flisk resource jobs --type worker",
+                "\nFilter-only types (cannot be created): library, migrator. List them with flisk resources --type <type>.\nBoth commands also accept byo (alias for bring-your-own).\n\nExamples:\n  flisk resource api\n  flisk resource api --language python\n  flisk resource jobs --type worker",
             ],
         },
         subcommands: [],
@@ -1216,7 +1252,7 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "--runtime <runtime>",
-                description: "local (plain processes on your computer; default) or docker (Docker and Tilt)",
+                description: "Local processes (default: local) or Docker and Tilt (docker)",
             },
             {
                 flags: "--frontend <id>",
@@ -1276,7 +1312,12 @@ export const COMMAND_SPECS = [
         passThrough: false,
         positionalOptions: false,
         allowExcessArguments: false,
-        options: [],
+        options: [
+            {
+                flags: "--project <path>",
+                description: "Use the Flisk project in this folder (default: the current project)",
+            },
+        ],
         arguments: [],
         helpTexts: {
             after: ["\nExamples:\n  flisk tool list\n  flisk tool add\n  flisk tool add react"],
@@ -1378,7 +1419,7 @@ export const COMMAND_SPECS = [
             {
                 name: "regenerate",
                 path: ["config", "regenerate"],
-                description: "Regenerate all 4 master config files from .flisk/project.json",
+                description: "Regenerate the master config files from .flisk/project.json",
                 aliases: [],
                 hidden: false,
                 hasAction: true,
@@ -1390,6 +1431,11 @@ export const COMMAND_SPECS = [
                     {
                         flags: "--dry-run",
                         description: "Show what would change without writing files",
+                    },
+                    {
+                        flags: "--force",
+                        description: "Overwrite tracked runtime asset files that differ from the engine copy",
+                        defaultValue: false,
                     },
                     {
                         flags: "--ignore-version",
@@ -1565,7 +1611,11 @@ export const COMMAND_SPECS = [
                         variadic: false,
                     },
                 ],
-                helpTexts: {},
+                helpTexts: {
+                    after: [
+                        "\nExamples:\n  flisk config enable-infra monitoring --dry-run\n  flisk config enable-infra monitoring",
+                    ],
+                },
                 subcommands: [],
             },
             {
@@ -1604,7 +1654,11 @@ export const COMMAND_SPECS = [
                         variadic: false,
                     },
                 ],
-                helpTexts: {},
+                helpTexts: {
+                    after: [
+                        "\nExamples:\n  flisk config disable-infra monitoring --dry-run\n  flisk config disable-infra monitoring",
+                    ],
+                },
                 subcommands: [],
             },
         ],
@@ -1654,8 +1708,8 @@ export const COMMAND_SPECS = [
         allowExcessArguments: false,
         options: [
             {
-                flags: "--project <dir>",
-                description: "Open this Flisk project (default: the project around the current folder)",
+                flags: "--project <path>",
+                description: "Use the Flisk project in this folder (default: the current project)",
             },
             {
                 flags: "--port <port>",
@@ -1678,7 +1732,7 @@ export const COMMAND_SPECS = [
         arguments: [],
         helpTexts: {
             after: [
-                "\nRuns the `fliskos` command when it is on PATH, otherwise opens FliskOS.app (macOS). Flisk never\ninstalls it: @flisk-sh/fliskos (npm install --global @flisk-sh/fliskos) or https://github.com/flisk-sh/fliskos.\nFliskOS.app takes none of the options. For a terminal dashboard of the running stack use `flisk ui`.\n",
+                "\nRuns the `fliskos` command when it is on PATH, otherwise opens FliskOS.app (macOS). Flisk never\ninstalls it: @flisk-sh/fliskos (npm install --global @flisk-sh/fliskos) or https://github.com/flisk-sh/fliskos.\nFliskOS.app takes none of the options. For a terminal dashboard of the running stack use `flisk ui`.\n\nExamples:\n  flisk os\n  flisk os --project ./my-app\n  flisk os --no-open --json\n",
             ],
         },
         subcommands: [],
@@ -1686,7 +1740,7 @@ export const COMMAND_SPECS = [
     {
         name: "version",
         path: ["version"],
-        description: "Display version number",
+        description: "Show the version number",
         aliases: ["v"],
         hidden: false,
         hasAction: true,
@@ -1746,7 +1800,11 @@ export const COMMAND_SPECS = [
                         defaultValue: "MAINTAINERS.md",
                     },
                 ],
-                helpTexts: {},
+                helpTexts: {
+                    after: [
+                        "\nExamples:\n  flisk maintainers check\n  flisk maintainers check docs/project/MAINTAINERS.md",
+                    ],
+                },
                 subcommands: [],
             },
         ],
@@ -1774,12 +1832,12 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "--problems-only",
-                description: "Show only failing checks (in --json mode, drops passed checks and adds summary counts)",
+                description: "Show only failing checks and summary counts (drops passed checks and progress lines)",
                 defaultValue: false,
             },
             {
                 flags: "--json",
-                description: "Output a versioned JSON readiness report",
+                description: "Output a versioned JSON readiness report (schemaVersion 2)",
                 defaultValue: false,
             },
             {
@@ -1805,7 +1863,7 @@ export const COMMAND_SPECS = [
             {
                 flags: "--docker-probe-timeout <ms>",
                 description: "Hard timeout for the Docker bind-mount probe in milliseconds",
-                defaultValue: "15000",
+                defaultValue: 15000,
             },
             {
                 flags: "--strict",
@@ -1839,13 +1897,13 @@ export const COMMAND_SPECS = [
             {
                 flags: "--ping-timeout <ms>",
                 description: "Per-service ping timeout in milliseconds",
-                defaultValue: "5000",
+                defaultValue: 5000,
             },
         ],
         arguments: [],
         helpTexts: {
             after: [
-                "\nExamples:\n  flisk doctor\n  flisk doctor --all\n  flisk doctor --agents\n  flisk doctor --fix --dry-run\n  flisk doctor --json",
+                "\nJSON envelope:\n  --json uses per-command schemaVersion 2 (other commands use 1); see docs/reference/doctor-contract.md\n\nExamples:\n  flisk doctor\n  flisk doctor --all\n  flisk doctor --agents\n  flisk doctor --fix --dry-run\n  flisk doctor --json",
             ],
         },
         subcommands: [],
@@ -1988,7 +2046,12 @@ export const COMMAND_SPECS = [
         passThrough: false,
         positionalOptions: false,
         allowExcessArguments: false,
-        options: [],
+        options: [
+            {
+                flags: "--project <path>",
+                description: "Use the Flisk project in this folder (default: the current project)",
+            },
+        ],
         arguments: [],
         helpTexts: {
             after: [
@@ -2028,7 +2091,7 @@ export const COMMAND_SPECS = [
                     },
                     {
                         flags: "--json",
-                        description: "Output one JSON object and exit",
+                        description: "Output one JSON object and exit; its resources array lists agent resources only",
                         defaultValue: false,
                     },
                 ],
@@ -2114,7 +2177,7 @@ export const COMMAND_SPECS = [
             {
                 flags: "--wait <seconds>",
                 description: "Local processes: how long to wait for the service to be ready again (0: return once the restart has begun)",
-                defaultValue: "60",
+                defaultValue: 60,
             },
             {
                 flags: "--json",
@@ -2150,6 +2213,10 @@ export const COMMAND_SPECS = [
         positionalOptions: false,
         allowExcessArguments: false,
         options: [
+            {
+                flags: "--project <path>",
+                description: "Use the Flisk project in this folder (default: the current project)",
+            },
             {
                 flags: "--json",
                 description: "Run without input and print one JSON object with the exit code and the output",
@@ -2188,7 +2255,12 @@ export const COMMAND_SPECS = [
         passThrough: false,
         positionalOptions: false,
         allowExcessArguments: false,
-        options: [],
+        options: [
+            {
+                flags: "--project <path>",
+                description: "Use the Flisk project in this folder (default: the current project)",
+            },
+        ],
         arguments: [],
         helpTexts: {},
         subcommands: [
@@ -2211,7 +2283,9 @@ export const COMMAND_SPECS = [
                     },
                 ],
                 arguments: [],
-                helpTexts: {},
+                helpTexts: {
+                    after: ["\nExamples:\n  flisk distribute board\n  flisk distribute board --json"],
+                },
                 subcommands: [],
             },
             {
@@ -2265,7 +2339,7 @@ export const COMMAND_SPECS = [
             {
                 name: "status",
                 path: ["distribute", "status"],
-                description: "Print the channel grid from distribution.json",
+                description: "Print the channel grid from distribution.json; exits 1 on an unknown channel id or status value",
                 aliases: [],
                 hidden: false,
                 hasAction: true,
@@ -2326,7 +2400,12 @@ export const COMMAND_SPECS = [
         passThrough: false,
         positionalOptions: false,
         allowExcessArguments: false,
-        options: [],
+        options: [
+            {
+                flags: "--project <path>",
+                description: "Use the Flisk project in this folder (default: the current project)",
+            },
+        ],
         arguments: [],
         helpTexts: {},
         subcommands: [
@@ -2348,7 +2427,9 @@ export const COMMAND_SPECS = [
                     },
                 ],
                 arguments: [],
-                helpTexts: {},
+                helpTexts: {
+                    after: ["\nExamples:\n  flisk repos list\n  flisk repos list --json"],
+                },
                 subcommands: [],
             },
             {

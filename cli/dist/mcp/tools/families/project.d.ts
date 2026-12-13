@@ -12,11 +12,14 @@ export declare const IMPORT_TIMEOUT_MS = 300000;
 export declare const projectInfoArgs: import("../../spec-args.js").ArgSpec;
 /** `flisk projects --json`: the project at projectPath (or the server's directory). */
 export declare function buildProjectInfoArgs(): string[];
-/** `project_templates` is data the server already has; no CLI run. */
+/**
+ * `project_templates` is data the server already has; no CLI run. Returns the same
+ * `{schemaVersion, data:{templates}, errors}` envelope as `flisk project --list --json`.
+ */
 export declare const projectTemplatesRun: () => () => Promise<McpToolResult>;
 /** The `project_init` tool's arguments, bound to the `flisk project` spec. */
 export declare const projectInitArgs: import("../../spec-args.js").ArgSpec;
-/** `flisk project [template] --yes`. Never `--force`, which overwrites an existing .flisk/project.json. */
+/** `flisk project [template] --yes --json`. Never `--force`, which overwrites an existing .flisk/project.json. */
 export declare function buildProjectInitArgs(args: Record<string, unknown>): string[];
 /** The `project_eject` tool's arguments, bound to the `flisk eject` spec. */
 export declare const projectEjectArgs: import("../../spec-args.js").ArgSpec;

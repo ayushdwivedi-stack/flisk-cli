@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   copyProject,
+  readFullProjectConfig,
   runFlisk,
   runFliskAllowFailure,
   starlarkSection,
@@ -48,8 +49,7 @@ describe("project assets and Verdaccio E2E", () => {
   it("keeps Verdaccio as an explicit premium project feature", () => {
     projectRoot = copyProject(baseRoot);
 
-    const projectJsonPath = join(projectRoot, ".flisk", "project.json");
-    const projectJson = JSON.parse(readFileSync(projectJsonPath, "utf-8"));
+    const projectJson = readFullProjectConfig(projectRoot);
     expect(projectJson.phases.pre_alpha.enabledStacks).not.toContain("verdaccio");
     expect(projectJson.optional_infra.verdaccio).toBe(false);
 
@@ -64,7 +64,7 @@ describe("project assets and Verdaccio E2E", () => {
       /Premium feature/,
     );
 
-    const updatedProjectJson = JSON.parse(readFileSync(projectJsonPath, "utf-8"));
+    const updatedProjectJson = readFullProjectConfig(projectRoot);
     expect(updatedProjectJson.phases.pre_alpha.enabledStacks).not.toContain("verdaccio");
     expect(updatedProjectJson.optional_infra.verdaccio).toBe(false);
 
@@ -83,14 +83,14 @@ describe("project assets and Verdaccio E2E", () => {
     projectRoot = copyProject(baseRoot);
 
     const projectJsonPath = join(projectRoot, ".flisk", "project.json");
-    const projectJson = JSON.parse(readFileSync(projectJsonPath, "utf-8"));
+    const projectJson = readFullProjectConfig(projectRoot);
     projectJson.phases.pre_alpha.enabledStacks.push("verdaccio");
     projectJson.optional_infra.verdaccio = true;
     writeFileSync(projectJsonPath, JSON.stringify(projectJson, null, 2));
 
     runFlisk(["config", "regenerate"], projectRoot);
 
-    const updatedProjectJson = JSON.parse(readFileSync(projectJsonPath, "utf-8"));
+    const updatedProjectJson = readFullProjectConfig(projectRoot);
     expect(updatedProjectJson.phases.pre_alpha.enabledStacks).toContain("verdaccio");
     expect(updatedProjectJson.optional_infra.verdaccio).toBe(true);
 

@@ -33,6 +33,8 @@ export interface CursorPage<T extends SequencedLine> {
 export declare const LOG_SEQ_SUB_MILLISECOND = 1000;
 /** A cursor is a non-negative integer, as printed in `data.nextCursor`. */
 export declare function isValidCursor(value: string): boolean;
+/** True when `value` is an all-digit integer above `Number.MAX_SAFE_INTEGER`. */
+export declare function isOutOfRangeCursor(value: string): boolean;
 /**
  * Number `lines` and keep only those after `after`. A line written with a `seq` keeps it; otherwise the timestamp is
  * the high part of its number and a hash of its content the low part, so the same line keeps its number when older

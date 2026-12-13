@@ -74,7 +74,7 @@ describe("doctor database name collisions (#4698)", () => {
     const second = checkout("second-worktree", "22222222");
     const result = await checkDuplicateDatabaseNames(lookup([first, second]));
 
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).not.toContain("These stacks write to the same database");
   });

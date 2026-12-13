@@ -36,6 +36,20 @@ Cloned starters keep their source remote as `upstream`, leaving `origin` availab
 
 Every command and flag: [mega cheat sheet](../docs/cheat-sheet.md).
 
+`flisk agent sessions <resource> --watch` refreshes every two seconds. In a terminal it redraws the display and retries failed requests so it can recover after an agent restart. When stdout is piped or redirected, it appends snapshots without clear-screen escape codes and exits with status 1 on a failed request. `--watch` cannot be combined with `--json`.
+
+Choose only one output mode for `flisk networks`: `--raw`, `--json` or `--json-legacy`. Combining them exits with status 2. If `--json` is present, the error uses the versioned JSON envelope; otherwise it is printed on stderr.
+
+`flisk agent sessions <resource> --session-id <id>` accepts 1-128 ASCII letters, digits, hyphens or underscores. Invalid IDs are rejected before contacting the agent. Omit `--session-id` to list all sessions.
+
+`flisk networks --stack <name>` requires an existing stack name. An empty value, including `--stack "$STACK"` when `STACK` is unset, reports an error and exits with status 1. Omit `--stack` to list all stacks.
+
+`flisk distribute status --init` requires at least one app in the resulting distribution. If there are none, it exits with status 1 and writes nothing, including with `--dry-run` or `--reset`. Create a resource with `flisk resource <name>` first. `--merge` and its `--force` alias still preserve existing app entries when no new resources are discovered.
+
+New agents using the file checkpoint store ignore the default `.agent-state/` folder, including agents created without `--local` and later run as local processes. Registering an existing resource preserves its custom `.gitignore`.
+
+When Flisk completes missing or empty generated values in an existing project `.env`, it restricts the file to owner read/write permissions (`0600`) before writing them. Existing non-empty values are preserved. If the file already needs no completion, its contents and permissions are left alone.
+
 `flisk open --print` waits for a frontend to answer, like `flisk open`, then writes only its URL and a newline to stdout. Local-process projects use the frontend's localhost port. If no frontend is available, it reports the problem on stderr and exits with status 1. `flisk open --json` (or `flisk open --print --json`) outputs the standard machine envelope with `{ url, resource }` on stdout. `flisk open <name>` acts on that frontend instead of the first ready one, and works with `--print` and `--json`; a name that is not a frontend of the project fails with `Resource "<name>" not found` and lists the frontends.
 
 ---
@@ -61,6 +75,8 @@ flisk projects --json --check   # Machine-readable CI validation (exit 0/1; 1 al
 **Creates:**
 - ⚙️ `TILT_RESOURCE_DEFAULTS.star` — Platform config (ports 3000-4999, health checks, memory limits)
 - ⚙️ `TILT_TECH_STACK.star` — Platform technology labels and compatibility checks, not version pins. See [the tech stack guide](../docs/tech-stack-lock.md).
+
+`flisk projects --stale` (also `flisk info --stale`) requires a readable Docker inventory. If any container, volume, network or image listing fails, it reports an error and exits 1 instead of reporting no stale projects. JSON mode returns a `DOCKER_NOT_RESPONDING` error, and `--prune` stops before confirmation or deletion.
 
 ### `flisk repos`
 
@@ -205,6 +221,12 @@ flisk resource my-api --type backend --stack api --dry-run --yes
 flisk resource my-api --type backend --stack api --dry-run --json
 ```
 
+In `--json` output, a run that wrote files reports `data.action` (`created` or `registered`), and a
+frontend with a base path also reports `data.basePath`. A `--dry-run` nests the same report under
+`data.resource`: `data.resource.action` is `would-create` when it would create the resource, and
+`data.resource.basePath` holds the base path. The human output prints a `Route:` line for a frontend
+with a base path.
+
 `--yes` skips resource creation prompts and requires an explicit resource name. A new project uses the
 `main` stack, an existing single-stack project reuses that stack, and a project with multiple stacks
 must pass `--stack`. Scripts must use `--yes` or `--json`; piping prompt answers alone is not supported.
@@ -318,7 +340,7 @@ exit code zero. Invalid context values exit with usage code 2. The MCP `logs` to
 | `flisk eject` | 🚪 Write `EJECTED.md` describing the generated Tilt files; copies nothing (`--dry-run`, `--yes`) |
 | `flisk repos` | 📚 List or clone the Git repositories configured in `.flisk/project.json` (`--json`; [reference](#flisk-repos)) |
 | `flisk mcp` | 🤖 Run a Model Context Protocol server over stdio for coding agents |
-| `flisk mcp check <url\|resource>` | 🩺 Check an MCP server's protocol, local or remote: initialize, tools and `readOnlyHint`, prompts, error codes, HTTP rules, icon; read-only unless `--call` (`--no-icon`, `--json`; see [docs/mcp.md](../docs/mcp.md#checking-a-server)) |
+| `flisk mcp check <url\|resource>` | 🩺 Check an MCP server's protocol, local or remote: initialize, tools and `readOnlyHint`, prompts, error codes, HTTP rules, icon; read-only unless `--call` (`--no-icon`, `--timeout <seconds>`, `--json`; see [docs/mcp.md](../docs/mcp.md#checking-a-server)) |
 | `flisk connect <claude\|cursor\|codex>` | 🔌 Connect a coding agent: merge the `flisk mcp` entry into its MCP config and write the Flisk skills (`--dry-run`, `--global`, `--force`, `--json`; see [Flisk for AI agents](../docs/agents/flisk-for-agents.md)) |
 | `flisk export` | 📤 Write `render.yaml`, `wrangler.toml` or a standalone `docker-compose.yml` from `service.json` through the pinned [flisk-export](https://github.com/flisk-sh/flisk-export) package; never deploys (`--dry-run`; [reference](#flisk-export)) |
 | `flisk config regenerate` | ♻️ Regenerate master config files from `.flisk/project.json` |
@@ -367,9 +389,14 @@ services:
 - `0`: the file was written or printed (with `--check`, it is up to date).
 - `1`: the exporter failed: no subcommand, invalid arguments, no exportable resource found, or `--check` found drift. `flisk` then prints a hint naming the pinned package and `FLISK_EXPORT_PACKAGE`.
 - `127`: the package runner (`npx` or `bunx`) could not be started.
+- `2`: the exporter rejected the command line.
 - Any other code is passed through from `flisk-export` unchanged.
 
 It writes files only: it never deploys, never creates DNS records, never calls a cloud API, and writes environment variable names, never values.
+
+Use `--json` for a versioned envelope. On success, `data.target` names the exporter and `data.output` contains its output, including the generated file in a dry run. On failure, `data` is null and `errors` contains the diagnostic and any suggestions.
+
+`flisk completion --install` and `--output <path>` are mutually exclusive. Combining them exits with status 2 before writing files. Use `--install` for the standard shell location, or `--output` for a custom file.
 
 Shell completion for `flisk resource --type` includes the `inference` preset and `sdk` registration.
 It also suggests supported values for `completion --shell`, `doctor --scope`, and `create --runtime` and `--starter`.
@@ -405,7 +432,7 @@ FliskOS is running at http://localhost:4300/?token=<access-token>
 
 With the `fliskos` command, `flisk os` stays in the foreground until FliskOS stops and then exits with its exit code. Ctrl+C in the terminal reaches FliskOS directly; a signal sent to `flisk os` alone is passed on. `FliskOS.app` opens its own window, takes none of the options, and `flisk os` names the ones it could not pass on before returning.
 
-- `--project <dir>`: Open this Flisk project (default: the project around the current folder). A folder that is not a Flisk project fails; with no project at all, FliskOS lists the projects it finds.
+- `--project <path>`: Use the Flisk project in this folder (default: the current project). A folder that is not a Flisk project fails; with no project at all, FliskOS lists the projects it finds.
 - `--port <port>`: Port FliskOS listens on, an integer from 0 (pick a free port, the default) to 65535.
 - `--no-open`: Start the server without opening a window or browser.
 - `--scan-root <dir>`: Also look for Flisk projects under this folder; repeat it for more roots.
@@ -675,7 +702,7 @@ flisk eject --help
 flisk import --help
 ```
 
-To bring an existing Compose repo in, `flisk import` runs [flisk-import](https://github.com/flisk-sh/flisk-import) on the root `docker-compose.yml` (it needs `npx`). Flags `--dry-run`, `--yes` and `--force` go straight to it.
+To bring an existing Compose repo in, `flisk import` runs [flisk-import](https://github.com/flisk-sh/flisk-import) on the root `docker-compose.yml` (it needs `npx`). Flags `--dry-run`, `--yes` and `--force` go straight to it. The coverage summary reports importer warnings, including the different restart default when Compose omits a policy. Explicit restart policies preserved in `service.json` are not reported as dropped.
 
 ---
 
@@ -714,3 +741,5 @@ Use `flisk doctor --json` for CI readiness checks. Exit codes: 0 ready (warnings
 `flisk status --json`, `flisk resources --json`, `flisk stacks --json`, and `flisk networks --json` emit one JSON object with `schemaVersion: 1`, `data`, and `errors`. Use `flisk status --json --tilt` to request live Tilt resources; without `--tilt`, the response reports Tilt availability and sets `resourcesQueried` to false. The old `flisk networks --json` array remains temporarily available as `flisk networks --json-legacy`; migrate consumers to `data.services` before that compatibility flag is removed. `flisk stacks --json` returns `data.stacks` with each stack name and resource count. `--services` adds service names, and `--verbose` adds descriptions. Diagnostics go to stderr.
 
 See [machine-readable CLI](../docs/reference/machine-readable-cli.md) for JSON shapes, exit codes, schema evolution, and an agent polling example.
+
+For CLI argument parsing, exit code `2` means a usage error in both text and JSON modes. With `--json`, stdout holds the `USAGE` envelope with a help suggestion, while stderr carries the diagnostic. Exit code `1` still indicates command failures such as `NOT_IN_PROJECT`.

@@ -56,6 +56,19 @@ describe("regenerateAction", () => {
     expect(snapshotTree(root)).toEqual(before);
   });
 
+  it("--dry-run lists the project-root files the real run would create", async () => {
+    const root = createTempProject({ projectJson: configProjectJson("action-dry-root") });
+    const logs = captureLogs();
+
+    await inProject(root, () => regenerateAction({ dryRun: true }));
+
+    const out = logs.join("\n");
+    expect(out).toContain("Status: NEW");
+    expect(out).toContain("📁 package.json");
+    expect(out).toContain("📁 .tiltignore");
+    expect(fs.existsSync(path.join(root, "package.json"))).toBe(false);
+  });
+
   it("writes every master file and reports success", async () => {
     const root = createTempProject({ projectJson: configProjectJson("action-run") });
     const logs = captureLogs();

@@ -23,6 +23,22 @@ export type NormalizedProjectConfig = {
     problems: ProjectConfigProblem[];
     problem: ProjectConfigProblem;
 };
+/**
+ * The phase table a project.json without `phases` (or legacy `stacks`) falls back to (#119). It is
+ * the same table `flisk project --yes` writes: the core stacks enabled by default. A local-runtime
+ * project.json omits the table because its phases enable stacks that cannot run locally; the
+ * fallback keeps every reader working on the trimmed file, and nothing changes at runtime.
+ */
+export declare const DEFAULT_PHASES: ProjectConfig["phases"];
+/**
+ * The infra flags a project.json without `optional_infra` falls back to (#119): everything off
+ * except `golden_image`, which is the default for a project with no Docker.
+ */
+export declare const DEFAULT_OPTIONAL_INFRA: ProjectConfig["optional_infra"];
+/** The discovery block a project.json without `discovery` falls back to (#119). */
+export declare const DEFAULT_DISCOVERY: ProjectConfig["discovery"];
+/** A deep copy of a default block, so a caller mutating the normalized config never mutates the shared default. */
+export declare function copyDefault<T>(value: T): T;
 export declare function normalizeProjectConfig(value: unknown): NormalizedProjectConfig;
 /** The project has no .flisk/project.json yet, as opposed to one that exists but is unreadable or invalid. */
 export declare class ProjectConfigNotFoundError extends NotInProjectError {
@@ -39,6 +55,8 @@ export declare class ProjectConfigNotFoundError extends NotInProjectError {
  * @returns The validated and normalized {@link ProjectConfig}.
  */
 export declare function readProjectConfig(projectRoot: string): ProjectConfig;
+/** Normalize a parsed project configuration and identify its source in diagnostics. */
+export declare function validateProjectConfig(value: unknown, displayPath: string, retry?: string): ProjectConfig;
 /**
  * True when .flisk/project.json makes the project's own Tiltfile its orchestration source (`flisk import tiltfile`), so
  * `flisk up` runs Tilt with the wrapper. False when there is no readable project.json.

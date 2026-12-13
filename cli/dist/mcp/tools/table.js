@@ -7,7 +7,7 @@ import { buildNetworkListArgs, buildStackAssignArgs, buildStackListArgs, network
 import { buildRuntimeCheckArgs, doctorArgs, doctorRun, runtimeCheckArgs, statusArgs, statusRun, } from "./families/status.js";
 import { upArgs, upRun } from "./families/up.js";
 import { waitArgs, waitRun } from "./families/wait.js";
-import { viaCli, viaCliText } from "./run.js";
+import { viaCli } from "./run.js";
 import { OBJECT } from "./shared.js";
 /** Local-only reads: they inspect the project or the running stack and change nothing. */
 const READ_ONLY = {
@@ -37,7 +37,7 @@ export const MCP_CLI_EQUIVALENTS = {
     project_eject: "flisk eject --json",
     project_import: "flisk import --json",
     project_info: "flisk projects --json",
-    project_init: "flisk project --yes",
+    project_init: "flisk project --yes --json",
     project_templates: "flisk project --list --json",
     resource_create: "flisk resource <name> --json",
     resource_list: "flisk resources --json",
@@ -58,14 +58,14 @@ export const MCP_CLI_EQUIVALENTS = {
 export const TOOL_TABLE = [
     {
         name: "doctor",
-        description: "Check whether this machine can run the Flisk stack (Docker, Tilt, ports). Read-only. Pass problemsOnly: true for concise diagnostics (drops passing checks, adds summary counts); recommended for agents. Optionally set projectPath to include checks for a specific Flisk project; for local-process services that also reports missing node_modules/.venv with the exact install command, and hints at a .env in another git worktree with the copy command (it never copies). Returns data.ready and data.host.canUp (sets isError: true when data.ready is false or the command exits non-zero); run it before `up`. For the state of a running stack use `status`; for whether generated files are consistent use `config_verify`.",
+        description: "Check whether this machine can run the Flisk stack (Docker, Tilt, ports). Read-only. Pass problemsOnly: true for concise diagnostics (drops passing checks, adds summary counts); recommended for agents. Optionally set projectPath to include checks for a specific Flisk project; for local-process services that also reports missing node_modules/.venv with the exact install command, and hints at a .env in another git worktree with the copy command (it never copies). Returns data.ready and data.host.canUp (sets isError: true when data.ready is false or the command exits non-zero); run it before `up`. For the state of a running stack use `status`; for whether generated files are consistent use `config_verify`. The repair flags (`flisk doctor --fix`, `--dry-run`) and `--strict`, `--agents`, `--no-gateway`, `--no-database`, `--no-docker-probe` are CLI-only and not exposed here.",
         inputSchema: doctorArgs.inputSchema({ projectPath: true }),
         annotations: READ_ONLY,
         run: doctorRun,
     },
     {
         name: "up",
-        description: "Start the stack (or part of it) detached from the optional projectPath. The result carries `state`: `ready` (every local-process service passed its readiness check), `starting` (launched, readiness not confirmed: the default after a short wait; poll `status`, or pass waitForReady), `failed` (a service exited or gave up; the error carries its own output) or `timeout` (waitForReady was set and readiness was not reached in waitSeconds; it keeps starting). Each `data.failures` entry carries `exitCode`, a machine-readable `code` (PROGRAM_NOT_FOUND, PORT_IN_USE, HEALTHCHECK_FAILED, CRASH_LOOP, DEPENDENCY_FAILED or UNKNOWN) and `suggestions`, the same fields `flisk up --json` reports. `started: true` never means ready. Fails fast on an unknown service, an unsupported host, or a Tilt already running.",
+        description: "Start the stack (or part of it) detached from the optional projectPath. The result carries `state`: `ready` (every local-process service passed its readiness check), `starting` (launched, readiness not confirmed: the default after a short wait; poll `status`, or pass waitForReady), `failed` (a service exited or gave up; the error carries its own output) or `timeout` (waitForReady was set and readiness was not reached in waitSeconds; it keeps starting). Each `data.failures` entry carries `exitCode`, a machine-readable `code` (PROGRAM_NOT_FOUND, PORT_IN_USE, HEALTHCHECK_FAILED, CRASH_LOOP, DEPENDENCY_FAILED or UNKNOWN) and `suggestions`, the same fields `flisk up --json` reports. `started: true` never means ready. Fails fast on an unknown service, an unsupported host, or a Tilt already running. `--no-database`, `--ignore-drift`, `--ignore-version` and `--verbose` are CLI-only and not exposed here.",
         inputSchema: upArgs.inputSchema({ projectPath: true }),
         annotations: WRITES_LOCALLY,
         run: upRun,
@@ -226,7 +226,7 @@ export const TOOL_TABLE = [
     },
     {
         name: "project_init",
-        description: "Create a Flisk project with `flisk project --yes`: in projectPath (an existing directory; default the server's directory) write .flisk/project.json and generate its files, or, with template, clone a starter project into a new directory there (then call project_init again with projectPath set to the clone to configure it). name sets project.name of a blank project (the folder's name otherwise). Inside an existing project it refreshes that project's generated files instead and never overwrites its project.json. Returns the command's text output.",
+        description: "Create a Flisk project with `flisk project --yes --json`: in projectPath (an existing directory; default the server's directory) write .flisk/project.json and generate its files, or, with template, clone a starter project into a new directory there (then call project_init again with projectPath set to the clone to configure it). name sets project.name of a blank project (the folder's name otherwise). Inside an existing project it refreshes that project's generated files instead and never overwrites its project.json. Returns the structured envelope: for a blank project, data.action and data.projectRoot (plus data.projectName and data.generatedFiles); for a template clone, data.action `cloned`, data.template, data.path (the new directory) and data.runtime; or errors with a code and suggestions.",
         inputSchema: projectInitArgs.inputSchema({
             projectPath: {
                 type: "string",
@@ -234,7 +234,7 @@ export const TOOL_TABLE = [
             },
         }),
         annotations: { ...WRITES_LOCALLY, openWorldHint: true },
-        run: viaCliText(buildProjectInitArgs, { timeoutMs: PROJECT_INIT_TIMEOUT_MS }),
+        run: viaCli(buildProjectInitArgs, { timeoutMs: PROJECT_INIT_TIMEOUT_MS }),
     },
     {
         name: "project_eject",

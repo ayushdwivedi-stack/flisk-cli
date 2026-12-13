@@ -14,6 +14,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
+import { validateMainRulesetPolicy } from "./check-ruleset-snapshots.mjs";
 
 export const TIERS = [
 	"gate",
@@ -228,7 +229,7 @@ function main(argv) {
 		else if (argv[i] === "--live") args.mode = "live";
 		else throw new Error(`unknown argument: ${argv[i]}`);
 	}
-	const repo = process.env.GITHUB_REPOSITORY ?? "flisk-sh/flisk";
+	const repo = process.env.GITHUB_REPOSITORY ?? "flisk-sh/flisk-cli";
 	const inventoryPath = path.join(args.root, ".github", "ci-inventory.json");
 	const inventory = JSON.parse(readFileSync(inventoryPath, "utf8"));
 	let jobs;
@@ -240,16 +241,16 @@ function main(argv) {
 		);
 		return 1;
 	}
+	let mainSnapshot;
 	let contexts;
 	try {
+		mainSnapshot = JSON.parse(
+			readFileSync(path.join(args.root, ".github", "rulesets", "main.json"), "utf8"),
+		);
 		contexts =
 			args.mode === "live"
-				? fetchLiveRulesetContexts(repo, "main merge queue")
-				: contextsOf(
-						JSON.parse(
-							readFileSync(path.join(args.root, ".github", "rulesets", "main.json"), "utf8"),
-						),
-					);
+				? fetchLiveRulesetContexts(repo, mainSnapshot.name ?? "main: require pull request")
+				: contextsOf(mainSnapshot);
 	} catch (error) {
 		console.error(
 			`check-ci-inventory: cannot read required checks (${args.mode}): ${error.message}`,
@@ -258,7 +259,10 @@ function main(argv) {
 	}
 	const disabledDir = path.join(args.root, ".github", "workflows-disabled");
 	const disabled = new Set(existsSync(disabledDir) ? readdirSync(disabledDir) : []);
-	const problems = checkInventory({ inventory, jobs, contexts, disabled });
+	const problems = [
+		...checkInventory({ inventory, jobs, contexts, disabled }),
+		...(args.mode === "snapshot" ? validateMainRulesetPolicy(mainSnapshot) : []),
+	];
 	for (const problem of problems)
 		console.error(`check-ci-inventory: ${problem}`);
 	if (problems.length > 0) {

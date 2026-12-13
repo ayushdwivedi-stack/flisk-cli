@@ -211,9 +211,10 @@ A7() {
   [[ "$(echo "$vol" | grep -c .)" = 1 ]] || die "expected exactly one agent-state volume, got: '$vol'"
   docker volume rm "$vol"
   : >"$DIR/up.log"; start_up; wait_stack
+  # Since #485 an unknown --session-id exits 1 with SESSION_NOT_FOUND instead of an empty session.
   run a7-after-rm agent sessions "$AGENT" --session-id s-durable --json
-  [[ "$RC" -eq 0 ]] || die "flisk agent sessions exited $RC"
-  assert check "$OUT/a7-after-rm.out" "j.data.session.messages.length === 0" "checkpoint is gone after docker volume rm (documented behavior)"
+  [[ "$RC" -eq 1 ]] || die "flisk agent sessions exited $RC, expected 1 (SESSION_NOT_FOUND) once the volume is gone"
+  assert check "$OUT/a7-after-rm.out" "j.data === null && j.errors[0].code === 'SESSION_NOT_FOUND'" "checkpoint is gone after docker volume rm (documented behavior)"
 }
 
 # ---------------------------------------------------------------------------------------------------------------- B: error paths

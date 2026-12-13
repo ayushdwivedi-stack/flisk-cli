@@ -277,8 +277,50 @@ export function stubFetchLatestRelease(tag: string) {
   );
 }
 
+export function stubFetchBinaryAndNpm({
+  tag,
+  npmVersion,
+  npmStatus = 200,
+}: {
+  tag: string;
+  npmVersion?: string;
+  npmStatus?: number;
+}) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(async (input: string | URL | Request) => {
+      const href =
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (href.includes("api.github.com/repos/flisk-sh/releases/releases/latest")) {
+        return { ok: true, status: 200, json: async () => ({ tag_name: tag }) };
+      }
+      if (href.includes("registry.npmjs.org")) {
+        if (npmStatus !== 200 || !npmVersion) {
+          return { ok: false, status: npmStatus, json: async () => ({}) };
+        }
+        return { ok: true, status: 200, json: async () => ({ version: npmVersion }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }),
+  );
+}
+
 export function stubFetchReleaseNotFound() {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404 }));
+}
+
+/** Stubs a standalone `flisk` binary on PATH whose `flisk version` reports `version`. */
+export function stubBinaryOnPath(root: string, version: string): string {
+  const binary = join(root, "flisk");
+  writeFileSync(binary, "ELF");
+  m.findAllOnPathMock.mockReturnValue([binary]);
+  m.findOnPathMock.mockReturnValue(null);
+  m.execFileSyncMock.mockImplementation((cmd: string, args: string[]) => {
+    if (cmd === "file") return "ELF 64-bit executable";
+    if (args?.[0] === "version") return `${version}\n`;
+    return "";
+  });
+  return binary;
 }
 
 export function stubFetchLatestThenAssetFailure() {
@@ -374,6 +416,9 @@ type UpgradeEnvelopeExpectation = {
   currentVersion: string;
   latestVersion: string;
   upgradeAvailable: boolean;
+  channel: string;
+  latestBinaryVersion?: string | null;
+  latestNpmVersion?: string | null;
   method: string;
   path: string;
   installations: { method: string; path: string }[];

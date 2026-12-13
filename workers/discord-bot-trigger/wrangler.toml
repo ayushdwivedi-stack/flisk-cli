@@ -6,7 +6,7 @@ compatibility_date = "2026-10-01"
 workers_dev = false
 
 [triggers]
-# Every 3 minutes: 480 dispatches a day instead of 1,440 (#3910).
-crons = ["*/3 * * * *"]
+# Once an hour: Cilytics every hour, the Discord bot every 5 hours (5 runs a day). See src/index.js.
+crons = ["17 * * * *"]
 
 # Needs one secret, GITHUB_DISPATCH_TOKEN. See README.md.

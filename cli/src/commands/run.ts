@@ -9,6 +9,7 @@ import { planNativeRun } from "../utils/native-runtime.js";
 import { isNativeService } from "../utils/native-service.js";
 import { runVariables } from "../utils/native-up.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { addProjectOption } from "../utils/project-resolution.js";
 import { applyServiceLocalOverrides } from "../utils/service-local-overrides.js";
 import { discoverResourcesFromRoot } from "../utils/services.js";
 import { readProjectName } from "../utils/shared-infra.js";
@@ -95,9 +96,11 @@ export function resolveRunTarget(
   }
   const [file, ...args] = command;
   if (!file) {
-    throw new FliskError("Give the command to run after --.", [
-      `For example: flisk run ${serviceName} -- printenv DATABASE_URL`,
-    ]);
+    throw new FliskError(
+      "Give the command to run after --.",
+      [`For example: flisk run ${serviceName} -- printenv DATABASE_URL`],
+      2,
+    );
   }
 
   if (isNativeService(committed)) {
@@ -166,7 +169,7 @@ function runInteractive(target: RunTarget): Promise<number> {
   });
 }
 
-export const runServiceCommand = new Command("run")
+export const runServiceCommand = addProjectOption(new Command("run"), "run")
   .description("Run a one-off command with the environment a service has in the stack")
   .argument("<service>", "Name of the service whose environment the command gets")
   .argument("[command...]", "The command and its arguments, after --")

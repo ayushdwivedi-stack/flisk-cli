@@ -291,7 +291,7 @@ describe("stopInferredProject", () => {
     await expect(stopInferredProject({ json: true })).resolves.toBe(true);
     expect(native.stopNativeRun).toHaveBeenCalledWith("/inferred-root");
     expect(json.emitted).toEqual([
-      { ok: true, runtime: "native", inferred: true, stopped: ["web", "api"] },
+      { ok: true, runtime: "native", idle: false, inferred: true, stopped: ["web", "api"] },
     ]);
     expect(printed).toEqual([]);
   });

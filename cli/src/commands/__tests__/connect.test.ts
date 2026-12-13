@@ -216,6 +216,8 @@ describe("flisk connect: Cursor", () => {
     expect(Object.keys(readJson(file).mcpServers).sort()).toEqual(["flisk", "other"]);
     expect(result.changes).toEqual([{ path: file, kind: "mcp", action: "update" }]);
     expect(snapshot(project)).toEqual({});
+    expect(result.next[0]).toContain("Open any Flisk project in Cursor");
+    expect(result.next.join("\n")).not.toContain("Open this folder");
   });
 });
 
@@ -293,8 +295,10 @@ describe("flisk connect: Codex", () => {
 
   it("--global writes ~/.codex/config.toml without a cwd", () => {
     const home = tempDir("flisk-connect-home-");
-    connect("codex", tempDir("flisk-connect-codex-"), home, { scope: "global" });
+    const result = connect("codex", tempDir("flisk-connect-codex-"), home, { scope: "global" });
     expect(fs.readFileSync(path.join(home, ".codex/config.toml"), "utf-8")).toBe(tomlServerBlock());
+    expect(result.next[0]).toContain("Run `codex mcp list` from a Flisk project");
+    expect(result.next.join("\n")).not.toContain("trusted projects");
   });
 });
 

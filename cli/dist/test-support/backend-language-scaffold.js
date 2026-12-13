@@ -20,6 +20,7 @@ const SCAFFOLD_EXPECTATIONS = {
             ".gitignore",
             "package-lock.json",
             "package.json",
+            "scripts/tasks.js",
             "service.json",
             "src/index.js",
             "tests/health.test.js",

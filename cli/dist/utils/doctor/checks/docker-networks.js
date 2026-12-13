@@ -33,7 +33,7 @@ async function probeDockerNetwork(exec) {
         }
         return {
             name: "Docker networks",
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "Could not test network creation",
         };

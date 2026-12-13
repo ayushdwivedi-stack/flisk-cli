@@ -17,8 +17,8 @@ import { createServiceJson, resolveByoPort, resourceCommand } from "../../comman
 import { resourcesCommand } from "../../commands/resources.js";
 import { statusCommand } from "../../commands/status.js";
 import { upCommand } from "../../commands/up.js";
-import { captureExit } from "../../test-support/index.js";
-import { VALID_RESOURCE_TYPES } from "../../utils/constants.js";
+import { captureExit, runFlisk } from "../../test-support/index.js";
+import { formatFilterableResourceTypes } from "../../utils/resource-type-list.js";
 
 const jsonOutput = vi.hoisted(() => ({ createJsonEmitter: vi.fn() }));
 vi.mock("../../utils/json-output.js", () => ({ ...jsonOutput }));
@@ -100,6 +100,46 @@ describe("bring-your-own resource type", () => {
     );
     clearDiscoveryCache();
   }
+
+  it.each(["has space", "UPPER/Img:Tag", "redis:", "-rf", "http://x/y", "@sha", "redis\n"])(
+    "refuses %j before writing files",
+    (image) => {
+      const before = snapshotTree(tempDir);
+      const result = runFlisk(
+        ["resource", "widget", "--type", "byo", "--stack", "shop", "--yes", `--image=${image}`],
+        { cwd: tempDir },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("--image must be an image reference");
+      expect(snapshotTree(tempDir)).toEqual(before);
+    },
+  );
+
+  it.each([[], ["--dry-run"]])(
+    "rejects competing container sources before writing (%j)",
+    (...flags) => {
+      const before = snapshotTree(tempDir);
+      const result = runFlisk(
+        [
+          "resource",
+          "widget",
+          "--type",
+          "byo",
+          "--image",
+          "nginx",
+          "--dockerfile",
+          "Dockerfile",
+          "--yes",
+          ...flags,
+        ],
+        { cwd: tempDir },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("--image");
+      expect(result.stderr).toContain("--dockerfile");
+      expect(snapshotTree(tempDir)).toEqual(before);
+    },
+  );
 
   it("creates a discoverable service.json without scaffolding source", async () => {
     const resourcePath = await createByo();
@@ -366,10 +406,12 @@ describe("bring-your-own resource type", () => {
       await resourcesCommand
         .parseAsync(["node", "flisk", "--type", "unknown"], { from: "node" })
         .catch(() => {});
-      expect(exit).toHaveBeenCalledWith(1);
+      expect(exit).toHaveBeenCalledWith(2);
       const combined = [...output, ...errors].join("\n");
       expect(combined).toContain('Invalid resource type "unknown"');
-      expect(combined).toContain(`Valid types: ${VALID_RESOURCE_TYPES.join(", ")}`);
+      expect(combined).toContain(`Valid types: ${formatFilterableResourceTypes()}`);
+      expect(combined).toContain("library (filter only)");
+      expect(combined).toContain("migrator (filter only)");
     } finally {
       log.mockRestore();
       error.mockRestore();

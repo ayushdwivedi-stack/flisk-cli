@@ -203,7 +203,14 @@ describe("flisk down (in-process)", () => {
       await runDown(["--json"]);
 
       expect(json.emitted).toEqual([
-        { ok: true, stoppedTilt: [], idle: true, stoppedEventWatchers: [] },
+        {
+          ok: true,
+          runtime: "docker",
+          idle: true,
+          stopped: [],
+          stoppedTilt: [],
+          stoppedEventWatchers: [],
+        },
       ]);
       expect(tilt.runTilt).not.toHaveBeenCalled();
     });
@@ -238,8 +245,10 @@ describe("flisk down (in-process)", () => {
       expect(json.emitted).toEqual([
         {
           ok: true,
-          stoppedTilt: [],
+          runtime: "docker",
           idle: true,
+          stopped: [],
+          stoppedTilt: [],
           stoppedEventWatchers: [],
           removedNetworks: ["demo_backend"],
           keptNetworks: [],
@@ -311,7 +320,7 @@ describe("flisk down (in-process)", () => {
       const run = await runDown(["--json"]);
 
       expect(run.status).toBeUndefined();
-      expect(json.emitted).toEqual([{ ok: true, stopped: [] }]);
+      expect(json.emitted).toEqual([{ ok: true, runtime: "docker", idle: true, stopped: [] }]);
       expect(run.stdout).not.toContain("Nothing is running");
       expect(tilt.runTilt).not.toHaveBeenCalled();
     });
@@ -509,7 +518,13 @@ describe("flisk down (in-process)", () => {
 
       expect(run.stdout).toBe("");
       expect(json.emitted).toEqual([
-        { ok: true, runtime: "native", stopped: ["api"], stoppedEventWatchers: [] },
+        {
+          ok: true,
+          runtime: "native",
+          idle: false,
+          stopped: ["api"],
+          stoppedEventWatchers: [],
+        },
       ]);
     });
 
@@ -639,6 +654,7 @@ describe("flisk down (in-process)", () => {
           {
             ok: true,
             runtime: "native",
+            idle: false,
             stopped: ["api"],
             stoppedEventWatchers: [],
             warnings: [
@@ -728,7 +744,16 @@ describe("flisk down (in-process)", () => {
     expect(run.status).toBeUndefined();
     const args = (tilt.runTilt.mock.calls[0] as unknown as [string, string[]])[1];
     expect(args.join(" ")).not.toContain("--focus");
-    expect(json.emitted).toEqual([{ ok: true, stoppedTilt: [], stoppedEventWatchers: [] }]);
+    expect(json.emitted).toEqual([
+      {
+        ok: true,
+        runtime: "docker",
+        idle: false,
+        stopped: [],
+        stoppedTilt: [],
+        stoppedEventWatchers: [],
+      },
+    ]);
   });
 
   it("fails with tilt down's exit code when the Compose fallback itself throws", async () => {
@@ -757,7 +782,16 @@ describe("flisk down (in-process)", () => {
 
     expect(run.status).toBeUndefined();
     expect(cleanup.pruneProjectNetworks).not.toHaveBeenCalled();
-    expect(json.emitted).toEqual([{ ok: true, stoppedTilt: [], stoppedEventWatchers: [] }]);
+    expect(json.emitted).toEqual([
+      {
+        ok: true,
+        runtime: "docker",
+        idle: false,
+        stopped: [],
+        stoppedTilt: [],
+        stoppedEventWatchers: [],
+      },
+    ]);
   });
 
   describe("--prune-cache", () => {
@@ -846,6 +880,9 @@ describe("flisk down (in-process)", () => {
       expect(json.emitted).toEqual([
         {
           ok: true,
+          runtime: "docker",
+          idle: false,
+          stopped: [],
           stoppedTilt: [],
           stoppedEventWatchers: [],
           prunedCache: { until: "24h", skipped: true, reason: "daemon gone" },

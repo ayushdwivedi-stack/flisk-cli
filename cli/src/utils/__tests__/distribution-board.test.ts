@@ -71,7 +71,7 @@ describe("buildBoard", () => {
       isMissing: false,
     });
     expect(board.rows[0]?.cells.How).toEqual({
-      text: "Missing: no distribution.json; run flisk distribute status --init",
+      text: "Missing: no distribution.json",
       isMissing: true,
     });
     expect(board.rows[0]?.cells.Where.isMissing).toBe(true);
@@ -147,6 +147,17 @@ describe("buildBoard", () => {
         expect(cell.text.startsWith("Missing: ")).toBe(true);
       }
     }
+  });
+});
+
+describe("missing distribution.json hint", () => {
+  it("is printed once in text and once in JSON, not in every missing cell", () => {
+    const board = buildBoard(discoverResourcesFromRoot(project()), null);
+    const hint = "flisk distribute status --init";
+    const count = (text: string) => text.split(hint).length - 1;
+    expect(count(formatBoard(board))).toBe(1);
+    expect(count(JSON.stringify(board))).toBe(1);
+    expect(board.rows[0]?.cells.Who.isMissing).toBe(true);
   });
 });
 

@@ -260,6 +260,52 @@ describe("platform services follow the resources (#2963)", () => {
       expect(needs.database).toMatchObject({ isNeeded: true, users: ["web"] });
     }
   });
+
+  it("keeps PostgreSQL off in a local-process runtime when the project setting is false (#356)", () => {
+    const resources = [
+      makeResource("api", "backend", { command: "bun run dev", dependsOn: ["postgres"] }),
+    ];
+    const [, database] = describePlatformServices(
+      project({ api: { appType: "backend" } }, { database: false }),
+      resources,
+    );
+    expect(database).toMatchObject({
+      isEnabled: false,
+      reason: "off: capabilities.database in .flisk/project.json is false",
+    });
+  });
+
+  it("reports router and PostgreSQL off for a local-process runtime without a database (#356)", () => {
+    const resources = [
+      makeResource("api", "backend", { command: "bun run dev" }),
+      makeResource("worker", "worker", { command: "bun run worker" }),
+    ];
+    const needs = evaluatePlatformServiceNeeds(resources);
+    expect(needs.gateway).toEqual({
+      isNeeded: false,
+      users: [],
+      reason: "local processes: use each service's localhost URL",
+    });
+    expect(needs.database).toEqual({
+      isNeeded: false,
+      users: [],
+      reason: "no database resource and no dependsOn postgres",
+    });
+    const [gateway, database] = describePlatformServices(
+      project({ api: { appType: "backend" }, worker: { appType: "worker" } }),
+      resources,
+    );
+    expect(gateway).toMatchObject({
+      isEnabled: false,
+      users: [],
+      reason: "off: local processes: use each service's localhost URL",
+    });
+    expect(database).toMatchObject({
+      isEnabled: false,
+      users: [],
+      reason: "off: no database resource and no dependsOn postgres",
+    });
+  });
 });
 
 describe("generated database keys follow the resources (#3200)", () => {

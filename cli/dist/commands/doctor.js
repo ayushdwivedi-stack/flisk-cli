@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { DEFAULT_DOCKER_PROBE_TIMEOUT_MS } from "../utils/docker-file-sharing.js";
-import { createDoctorUsageReport } from "../utils/doctor-report.js";
+import { createDoctorUsageReport, DOCTOR_SCHEMA_VERSION } from "../utils/doctor-report.js";
 import { DEFAULT_PING_TIMEOUT_MS } from "../utils/doctor-services.js";
 import { bunInstallCommand, tiltInstallCommand } from "../utils/install-commands.js";
 import { addProjectOption } from "../utils/project-resolution.js";
@@ -38,8 +38,8 @@ export const DOCTOR_FIXES = {
 export const doctorCommand = addProjectOption(new Command("doctor"), "doctor")
     .description("Check environment readiness for Flisk")
     .option("--all", "Run every check and show Machine and Project sections with a summary", false)
-    .option("--problems-only", "Show only failing checks (in --json mode, drops passed checks and adds summary counts)", false)
-    .option("--json", "Output a versioned JSON readiness report", false)
+    .option("--problems-only", "Show only failing checks and summary counts (drops passed checks and progress lines)", false)
+    .option("--json", `Output a versioned JSON readiness report (schemaVersion ${DOCTOR_SCHEMA_VERSION})`, false)
     .exitOverride((error) => {
     if (error.exitCode === 0)
         process.exit(0);
@@ -53,13 +53,13 @@ export const doctorCommand = addProjectOption(new Command("doctor"), "doctor")
     .option("--no-gateway", "Skip gateway checks (ports 80/443)")
     .option("--no-database", "Skip database capability checks")
     .option("--no-docker-probe", "Skip the Docker bind-mount probe (file sharing check)")
-    .option("--docker-probe-timeout <ms>", "Hard timeout for the Docker bind-mount probe in milliseconds", String(DEFAULT_DOCKER_PROBE_TIMEOUT_MS))
+    .addOption(new Option("--docker-probe-timeout <ms>", "Hard timeout for the Docker bind-mount probe in milliseconds").default(DEFAULT_DOCKER_PROBE_TIMEOUT_MS))
     .option("--strict", "Fail warnings such as a WSL project under /mnt/c")
     .option("--agents", "Also check for several coding agents working in this checkout (reads process names and agent session file names/mtimes only)", false)
     .option("--fix", "Repair this project's unused Docker networks and leftover doctor probes", false)
     .option("--dry-run", "With --fix: list the repairs without changing anything", false)
     .option("--scope <scope>", "With --fix: project or machine, which also removes unused networks of other Flisk projects", "project")
     .option("-y, --yes", "With --fix: apply every repair without asking", false)
-    .option("--ping-timeout <ms>", "Per-service ping timeout in milliseconds", String(DEFAULT_PING_TIMEOUT_MS))
-    .addHelpText("after", "\nExamples:\n  flisk doctor\n  flisk doctor --all\n  flisk doctor --agents\n  flisk doctor --fix --dry-run\n  flisk doctor --json")
+    .addOption(new Option("--ping-timeout <ms>", "Per-service ping timeout in milliseconds").default(DEFAULT_PING_TIMEOUT_MS))
+    .addHelpText("after", `\nJSON envelope:\n  --json uses per-command schemaVersion ${DOCTOR_SCHEMA_VERSION} (other commands use 1); see docs/reference/doctor-contract.md\n\nExamples:\n  flisk doctor\n  flisk doctor --all\n  flisk doctor --agents\n  flisk doctor --fix --dry-run\n  flisk doctor --json`)
     .action((options) => runDoctor(options));

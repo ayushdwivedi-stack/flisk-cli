@@ -18,7 +18,7 @@ export async function checkProjectRepos(projectRoot, repos, runner = defaultGitR
             // Handled by other doctor config checks
             return {
                 name: "Service Repositories",
-                didPass: true,
+                didPass: null,
                 isSkipped: true,
                 message: "Could not read project configuration",
             };
@@ -27,7 +27,7 @@ export async function checkProjectRepos(projectRoot, repos, runner = defaultGitR
     if (!repoList || repoList.length === 0) {
         return {
             name: "Service Repositories",
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "No external repositories configured",
         };

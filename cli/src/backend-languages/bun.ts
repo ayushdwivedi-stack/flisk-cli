@@ -22,9 +22,10 @@ export function getDrizzleBackendIndexTemplate(
 }
 
 function renderBackendIndex(name: string, drizzle: boolean, options: { port?: number }) {
-  const drizzleImports = drizzle
-    ? "import { sql } from 'drizzle-orm';\nimport { db } from './db.js';\n"
-    : "";
+  // Biome's organizeImports sorts bare imports before relative ones, so the Drizzle imports are
+  // split around the Hono imports instead of appended after them (#153).
+  const drizzleOrmImport = drizzle ? "import { sql } from 'drizzle-orm';\n" : "";
+  const drizzleDbImport = drizzle ? "import { db } from './db.js';\n" : "";
   const drizzleRoute = drizzle
     ? `// Database check: runs a trivial query through the Drizzle client (src/db.ts).
 app.get('/health/db', async (c) => {
@@ -39,9 +40,9 @@ app.get('/health/db', async (c) => {
 
 `
     : "";
-  return `import { Hono } from 'hono';
+  return `${drizzleOrmImport}import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-${drizzleImports}
+${drizzleDbImport}
 const app = new Hono();
 
 // ${LOCAL_FRONTEND_CORS_REASON}
@@ -59,7 +60,7 @@ app.get('/health/live', (c) => {
 
 app.get('/health/ready', async (c) => {
   const dependencies: Record<string, string> = {};
-  let allReady = true;
+  const allReady = true;
 
   // Add dependency checks here (database, cache, etc.)
   // Mark allReady = false if any dependency is unhealthy
@@ -77,8 +78,8 @@ ${drizzleRoute}app.get('/', (c) => {
 });
 
 ${portFromEnv("port", "", options.port)}
-console.log('\\n🚀 ${name} running on http://localhost:' + port);
-console.log('📊 Health check: http://localhost:' + port + '/health\\n');
+console.log(\`\\n🚀 ${name} running on http://localhost:\${port}\`);
+console.log(\`📊 Health check: http://localhost:\${port}/health\\n\`);
 
 export default {
   port,

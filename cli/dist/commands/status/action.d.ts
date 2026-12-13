@@ -7,7 +7,6 @@ export type StatusActionOptions = {
     verbose?: boolean;
     stacks?: boolean;
     stack?: string;
-    resources?: boolean;
     tilt?: boolean;
     gateway?: boolean;
     unhealthy?: boolean;

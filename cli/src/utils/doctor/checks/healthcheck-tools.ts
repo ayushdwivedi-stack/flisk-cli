@@ -228,7 +228,7 @@ export async function checkHealthCheckTools(
   if (candidates.length === 0) {
     return {
       name: CHECK_NAME,
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "No image-backed service probes its health check with curl or wget",
     };
@@ -317,7 +317,7 @@ export async function checkHealthCheckTools(
   if (verified.length === 0) {
     return {
       name: CHECK_NAME,
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: `Could not verify the curl/wget health checks.${unverifiedNote} Pull the images with flisk up, then run flisk doctor again`,
     };

@@ -12,7 +12,7 @@
  * `src/program.spec.test.ts` checks that every registered command has an entry here.
  */
 import type { Command } from "commander";
-import { createRootProgram } from "../program-root.js";
+import { createRootProgram, standardizeCommandHelp } from "../program-root.js";
 import { FliskError } from "../utils/errors.js";
 import type { CommandSpec } from "./command-specs.js";
 
@@ -92,6 +92,7 @@ export async function runLazyCommand(spec: CommandSpec, argv: readonly string[])
 
   const program = createRootProgram();
   program.addCommand(command as Command);
+  standardizeCommandHelp(program);
   // `cli.ts` passes the user arguments (process.argv.slice(2)); `{ from: "user" }`
   // parses exactly those, with no executable or script path in front.
   await program.parseAsync([...argv], { from: "user" });

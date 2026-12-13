@@ -42,6 +42,10 @@ Then try it once: run the [quick setup](../../.github/CONTRIBUTING.md#quick-setu
 4. On the PR, click **Files changed**, then **Review changes** (top right; on some layouts **Submit review**).
 5. Write your comment, choose **Comment**, **Approve**, or **Request changes**, and click **Submit review**.
 
+## Ready to merge
+
+Merge only a pull request that meets the [ready to merge rules](../../.github/CONTRIBUTING.md#ready-to-merge). The readiness comment on the PR shows each one.
+
 ## The AI is your helper, not the reviewer
 
 The AI buttons open a chat with an AI assistant. That assistant is yours: it answers you, in your own account, and the chat is not shared with the PR author or other reviewers. It does not post anything on GitHub, approve anything, or change any code.
@@ -65,7 +69,7 @@ When someone opens, reopens, or edits a PR, the [AI review buttons workflow](../
 Each button is a plain link. It opens the AI's website in a new tab with this message already typed:
 
 ```text
-Review this pull request. Read the title and diff at https://github.com/flisk-sh/flisk-cli/pull/123.
+Review this pull request. Read the title and diff at <PR URL>.
 ```
 
 | Button | Opens |
@@ -252,6 +256,30 @@ gh pr review 123 --request-changes --body "The new flag is never passed to the g
 
 - the required checks pass, and
 - every review thread (line comment) is resolved.
+
+## Approve CI for fork pull requests
+
+GitHub holds workflow runs triggered by a fork pull request in `action_required` until a maintainer approves them. Because approving executes untrusted PR code on project runners, follow this procedure before approving any run:
+
+1. **Approval is per head and per workflow.** Every time the PR head changes (new push, rebase, or `gh pr update-branch`), GitHub creates new `action_required` runs for both `🔀 PR | CI | Checks` and `GEL`, and each must be approved again.
+2. **Inspect changed paths first and hold sensitive paths.** Never auto-approve a PR that changes any of:
+   - `.github/` (workflows, composite actions, rulesets, automation)
+   - `scripts/` (repository scripts and CI helpers, including `scripts/approve-fork-ci.mjs` itself)
+   - Package manifests (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `requirements*.txt`)
+   - Lockfiles (`bun.lock`, `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.lock`, `go.sum`, `uv.lock`, `poetry.lock`)
+   For sensitive paths, read the full diff carefully before approving runs manually.
+3. **Respect the runner queue throttle.** Do not approve fork runs while more than 10 workflow runs are already `queued` (configurable with `--max-queued`).
+4. **Use the approval helper** for routine source-only fork PRs:
+
+```bash
+node scripts/approve-fork-ci.mjs <pr-number> --dry-run   # preview safety checks and pending runs
+node scripts/approve-fork-ci.mjs <pr-number>             # approve all action_required runs for the current head
+```
+
+The helper checks all changed paths against the sensitive-path hold list, checks queued runs against the throttle, and approves every `action_required` run for the PR's current head SHA. It refuses and names any path that triggered a hold.
+
+- **Security review rule for `fork-ci-notice.yml`:** [`.github/workflows/fork-ci-notice.yml`](../../.github/workflows/fork-ci-notice.yml) uses `pull_request_target` and `workflow_run` without checking out fork code. Reject any change that adds `actions/checkout` or executes PR code in that workflow.
+- **Repository fork-approval policy (Option B in #467):** Relaxing GitHub's fork-approval setting (for example to first-time contributors only) is a separate maintainer security decision and is not changed automatically here. Confirm the live value in **Settings → Actions → General → Fork pull request workflows from outside collaborators** and record any policy change with owner and date on #467.
 
 No approval is required. That means a review summary alone does not stop a merge, even with **Request changes**. Only an open line comment or a red check holds a PR. So:
 

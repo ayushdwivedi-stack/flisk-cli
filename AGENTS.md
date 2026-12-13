@@ -63,7 +63,7 @@ Run `make help` to inspect all available targets:
 - Agent resource contracts: The `agent` resource type manages its own process contract (`/health` for liveness, `/ready` for checkpoint store reachable, `GET /sessions` lists stored sessions, session routing via `x-session-id`, checkpoints survive restarts).
 - MCP integration: Use `flisk mcp` over stdio (`{ "command": "flisk", "args": ["mcp"] }`) for full MCP stack integration.
 - Starter templates: Use `flisk project agent-stack` (MCP: `project_init` with `template: "agent-stack"`) to scaffold a complete multi-agent system with tools, database, and messaging.
-- Local-only by default: Do not add Deployment or cluster manifest generators without an agreed export scope. Keep cluster deployment policy with the user's Kubernetes workflow. The one agreed export scope: `flisk export render`, `flisk export wrangler` and `flisk export compose` (opt-in) may generate `render.yaml`, `wrangler.toml` and a standalone `docker-compose.yml` (bring-your-own resources, runs without Flisk) from `service.json`. They write files only: they never deploy, never create DNS records, never call a cloud API, and write environment variable names, never values. Kubernetes manifests stay out of scope.
+- Local-only by default: Do not add Deployment or cluster manifest generators without an agreed export scope. Keep cluster deployment policy with the user's Kubernetes workflow. The one agreed export scope: `flisk export render`, `flisk export wrangler`, `flisk export compose` and `flisk export sevalla` (opt-in) may generate `render.yaml`, `wrangler.toml`, a standalone `docker-compose.yml` (bring-your-own resources, runs without Flisk) and Terraform files for the Sevalla Terraform provider (sevalla/sevalla) from `service.json`. They write files only: they never deploy, never run `terraform apply`, never create DNS records, never call a cloud API, and write environment variable names, never values (the Sevalla files declare them as sensitive Terraform variables). Kubernetes manifests stay out of scope.
 - Preserve diagnostics boundaries: Maintain the distinction between `flisk doctor` environment/service checks and `flisk config verify` generated-project consistency checks.
 - Database migrations: New services, examples, and fixtures must run database migrations in an explicit `migrator` resource (`appType: migrator`), not from an API start script or entrypoint.
 - Agent contracts location: Agent-facing contracts (`llms.txt`, `llms-full.txt`, and the AI agents guide) live in `docs/agents/`; keep them there, not in the repo root.
@@ -71,6 +71,13 @@ Run `make help` to inspect all available targets:
 - The one-command demo is P1: `npx @flisk-sh/flisk demo` is the first thing a new user runs, so a regression in it outranks every other task. Its CI suite is `tests/e2e/journeys/demo` (check "🎬 Demo command, run twice"). It runs the demo twice, because the second run meets the first run's Docker volumes, and runs it with Docker not running (cases N1-N3), where the demo must fall back to the two-service app as local processes (`cli/src/utils/native-demo.ts`, `cli/templates/demo-native/`). Native Windows runs that fallback too (`tests/e2e/platforms/windows` W5). Keep it passing, and extend it when the demo's behaviour changes.
 - Never commit secrets or `.env`: Keep credentials, API keys, and environment overrides out of version control.
 - Sign off commits: All commits must be signed off (`git commit -s`) to comply with the Developer Certificate of Origin (DCO).
+
+## Attribution
+
+Work done in Flisk Code is labelled as such.
+
+- End each commit message, after a blank line, with `Co-Authored-By: Flisk Code <noreply@flisk.si>`.
+- End each pull request description with `Generated with Flisk Code`.
 
 ## Verification Gotchas and Traps
 

@@ -5,6 +5,8 @@ import { join } from "node:path";
 import chalk from "chalk";
 import {
   generateMasterConfigs,
+  planProjectRuntimeAssets,
+  type RuntimeAssetChange,
   readProjectConfig,
   staleServiceOutputs,
   TemplateEngine,
@@ -13,8 +15,10 @@ import { isMasterConfigFileName } from "../../types/index.js";
 import { handleDryRun } from "../../utils/command-helpers.js";
 import {
   MASTER_CONFIG_FILES,
+  PACKAGE_JSON,
   RESOURCE_DEFAULTS_FILE,
   TECH_STACK_FILE,
+  TILTIGNORE_FILE,
 } from "../../utils/constants.js";
 import { errorFactories, requireProjectRoot, runCommand } from "../../utils/errors.js";
 import { enforceFliskVersionGate } from "../../utils/flisk-version-gate.js";
@@ -22,12 +26,52 @@ import { runJsonCommand } from "../../utils/json-command.js";
 import { findProjectRoot } from "../../utils/paths.js";
 import { regeneratePlan } from "./plan.js";
 
+function formatLineDiffLabel(lineDiff: number): string {
+  if (lineDiff > 0) return `Lines: +${lineDiff}`;
+  if (lineDiff < 0) return `Lines: ${lineDiff}`;
+  return "Lines: content changed";
+}
+
+function printRuntimeAssetDryRun(runtimeAssets: readonly RuntimeAssetChange[]): {
+  hasChanges: boolean;
+  hasKept: boolean;
+} {
+  let hasChanges = false;
+  let hasKept = false;
+  if (runtimeAssets.length === 0) return { hasChanges, hasKept };
+
+  console.log(chalk.blue("\n🧰 Runtime assets"));
+  console.log(chalk.gray("   Shared Docker helper scripts copied to the project root\n"));
+  for (const asset of runtimeAssets) {
+    if (asset.status === "new") {
+      hasChanges = true;
+      console.log(chalk.yellow(`  📁 ${asset.file}`));
+      console.log(chalk.gray("     Status: NEW (file does not exist)\n"));
+    } else if (asset.status === "updated") {
+      hasChanges = true;
+      console.log(chalk.yellow(`  📝 ${asset.file}`));
+      console.log(chalk.gray("     Status: UPDATED"));
+      console.log(chalk.gray(`     ${formatLineDiffLabel(asset.lineDiff)}`));
+      console.log("");
+    } else if (asset.status === "kept") {
+      hasKept = true;
+      console.log(
+        chalk.yellow(
+          `  kept ${asset.file} (differs from the engine copy; use --force to update)\n`,
+        ),
+      );
+    }
+  }
+  return { hasChanges, hasKept };
+}
+
 /**
  * The `flisk config regenerate` action: a `--json` envelope, a grouped diff on `--dry-run`,
  * or a rewrite of the master files.
  */
 export async function regenerateAction(options: {
   dryRun?: boolean;
+  force?: boolean;
   ignoreVersion?: boolean;
   json?: boolean;
 }): Promise<void> {
@@ -42,14 +86,24 @@ export async function regenerateAction(options: {
       });
 
       const changes = regeneratePlan(projectRoot);
+      const runtimeAssets = planProjectRuntimeAssets(projectRoot, {
+        force: Boolean(options.force),
+      }).filter((asset) => asset.status !== "unchanged");
       if (!options.dryRun) {
-        await generateMasterConfigs(projectRoot, { discardHandEdits: true, quiet: true });
+        await generateMasterConfigs(projectRoot, {
+          discardHandEdits: true,
+          forceRuntimeAssets: Boolean(options.force),
+          quiet: true,
+        });
       }
       return {
         data: {
           dryRun: Boolean(options.dryRun),
-          hasChanges: changes.some((change) => change.status !== "unchanged"),
+          hasChanges:
+            changes.some((change) => change.status !== "unchanged") ||
+            runtimeAssets.some((asset) => asset.status === "new" || asset.status === "updated"),
           changes,
+          runtimeAssets,
           // Written by `flisk up`, not by regenerate: listed so a caller does not take "regenerated" for "up to date".
           staleServiceOutputs: staleServiceOutputs(projectRoot),
         },
@@ -203,8 +257,34 @@ export async function regenerateAction(options: {
           }
         }
 
+        // The real run also creates these project-root files; list them so the dry run does not hide them.
+        const rootFiles = [PACKAGE_JSON, TILTIGNORE_FILE].filter(
+          (file) => !existsSync(join(projectRoot, file)),
+        );
+        if (rootFiles.length > 0) {
+          hasChanges = true;
+          console.log(chalk.blue("\n📁 Project root"));
+          console.log(chalk.gray("   Written at the project root by the real run\n"));
+          for (const file of rootFiles) {
+            console.log(chalk.yellow(`  📁 ${file}`));
+            console.log(chalk.gray("     Status: NEW (file does not exist)\n"));
+          }
+        }
+
+        const runtimeAssets = planProjectRuntimeAssets(projectRoot, {
+          force: Boolean(options.force),
+        }).filter((asset) => asset.status !== "unchanged");
+        const runtimeSummary = printRuntimeAssetDryRun(runtimeAssets);
+        hasChanges = hasChanges || runtimeSummary.hasChanges;
+
         if (hasChanges) {
           console.log(chalk.blue("💡 Run without --dry-run to apply these changes.\n"));
+        } else if (runtimeSummary.hasKept) {
+          console.log(
+            chalk.green(
+              "✅ Master files are already up to date; tracked runtime assets above will be kept (use --force to update them).\n",
+            ),
+          );
         } else {
           console.log(chalk.green("✅ All files are already up to date!\n"));
         }
@@ -214,7 +294,10 @@ export async function regenerateAction(options: {
     }
 
     console.log(chalk.blue("📋 Regenerating master configuration files...\n"));
-    await generateMasterConfigs(projectRoot, { discardHandEdits: true });
+    await generateMasterConfigs(projectRoot, {
+      discardHandEdits: true,
+      forceRuntimeAssets: Boolean(options.force),
+    });
     console.log(chalk.green("\n✅ Configuration regenerated!"));
     console.log(
       chalk.gray(

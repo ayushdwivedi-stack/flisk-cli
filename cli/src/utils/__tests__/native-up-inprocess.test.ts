@@ -39,7 +39,9 @@ vi.mock("../errors.js", (importOriginal) =>
 );
 
 const {
+  findNativePortOwner,
   localDatabaseEnv,
+  nativeUpPortPreflight,
   nativeUrlChecks,
   runNativeUp,
   runVariables,
@@ -291,6 +293,52 @@ describe("runNativeUp failures before anything starts", () => {
     expect(runtime.supervisorArgs).toHaveLength(0);
   });
 
+  it("names the owning Flisk project and service when another Flisk local project holds the port (#554)", async () => {
+    runtime.isPortListening.mockResolvedValue(true);
+    occupant.findPortOccupant.mockReturnValue({ command: "bun", pid: 73027 });
+    const projectA = createTempDir();
+    const owner = findNativePortOwner(
+      73027,
+      [
+        {
+          name: "project-a",
+          roots: [projectA],
+          stacks: [],
+          updatedAt: "2026-12-08T00:00:00Z",
+        },
+      ],
+      (root) =>
+        root === projectA
+          ? {
+              pid: 70000,
+              startedAt: "2026-12-08T00:00:00Z",
+              services: { "d2-api": { pid: 73027, port: 4100 } },
+            }
+          : null,
+    );
+    expect(owner).toEqual({ projectRoot: projectA, serviceName: "d2-api" });
+
+    const problems = await nativeUpPortPreflight(
+      [
+        {
+          name: "a1",
+          cwd: createTempDir(),
+          command: "bun run dev",
+          port: 4100,
+          dependsOn: [],
+          env: {},
+          restart: true,
+        },
+      ],
+      () => owner,
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      code: "PORT_IN_USE",
+      message: `Port 4100 for service "a1" is used by "d2-api" in ${projectA} (pid 73027). Run \`flisk down\` there, or change "port" in the service.json.`,
+    });
+  });
+
   it("reports a taken port without an occupant when none is found", async () => {
     runtime.isPortListening.mockResolvedValue(true);
     const emit = vi.fn();
@@ -433,27 +481,36 @@ describe("runNativeUp dry run", () => {
     expect(issues[0].message).toContain('Fix: Give each service a different "port"');
   });
 
-  it("fails on a missing start program, naming the service and the fix", async () => {
+  it("previews the plan and warns about a missing start program, naming the service and the fix (#718)", async () => {
     runtime.findMissingPrograms.mockReturnValue([{ name: "api", program: "uv" }]);
     const emit = vi.fn();
-    await expect(
-      runNativeUp({
-        projectRoot: createTempDir(),
-        selected: [api],
-        dependencies: [],
-        dryRun: true,
-        emit,
-        exit: throwingExit,
-      }),
-    ).rejects.toBeInstanceOf(ExitCalled);
-    expect(emit.mock.calls[0][1]).toEqual([
-      {
-        code: "NATIVE_COMMAND_NOT_FOUND",
-        suggestions: expect.any(Array),
-        message:
-          'service "api" runs uv, which is not installed (not found on PATH). Install it, or change "command" in its service.json.',
-      },
-    ]);
+    const message =
+      'service "api" runs uv, which is not installed (not found on PATH). Install it, or change "command" in its service.json.';
+    await runNativeUp({
+      projectRoot: createTempDir(),
+      selected: [api],
+      dependencies: [],
+      dryRun: true,
+      emit,
+      exit: throwingExit,
+    });
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit.mock.calls[0][0]).toMatchObject({
+      ok: true,
+      dryRun: true,
+      runtime: "native",
+      services: ["api"],
+      problems: [
+        {
+          code: "NATIVE_COMMAND_NOT_FOUND",
+          message,
+          failure: { name: "api", program: "uv", exitCode: null },
+        },
+      ],
+    });
+    expect(emit.mock.calls[0][1]).toBeUndefined();
+    expect(warnings).toContainEqual(expect.stringContaining(message));
+    expect(logs).toContainEqual(expect.stringContaining("Dry run: not starting services"));
   });
 
   it("keeps the unchanged plan and exit 0 when every preflight check passes", async () => {
@@ -480,6 +537,32 @@ describe("runNativeUp dry run", () => {
 });
 
 describe("runNativeUp with an existing run", () => {
+  it("fails when the active run omits an explicitly requested service", async () => {
+    runtime.readNativeRunState.mockReturnValue({
+      pid: 999_999,
+      services: { web: { ready: true } },
+    });
+    runtime.isProcessAlive.mockReturnValue(true);
+    const emit = vi.fn();
+    await expect(
+      runNativeUp({
+        projectRoot: createTempDir(),
+        selected: [api],
+        only: ["api"],
+        dependencies: [],
+        emit,
+        exit: throwingExit,
+      }),
+    ).rejects.toThrow();
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ ok: false, missing: ["api"] }), [
+      expect.objectContaining({
+        code: "NATIVE_SELECTION_NOT_RUNNING",
+        message: expect.stringContaining("api"),
+      }),
+    ]);
+    expect(runtime.supervisorArgs).toHaveLength(0);
+  });
+
   it("does not print the Starting banner or service list when a live run already owns the project (#4642)", async () => {
     runtime.readNativeRunState.mockReturnValue({ pid: 999_999 });
     runtime.isProcessAlive.mockReturnValue(true);
@@ -524,13 +607,17 @@ describe("runNativeUp with an existing run", () => {
     expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ alreadyRunning: true }));
   });
 
-  it("reports a live run and returns without starting a second one", async () => {
-    runtime.readNativeRunState.mockReturnValue({ pid: 999_999 });
+  it("reports a live run when it already includes the requested selection", async () => {
+    runtime.readNativeRunState.mockReturnValue({
+      pid: 999_999,
+      services: { api: { ready: true } },
+    });
     runtime.isProcessAlive.mockReturnValue(true);
     const emit = vi.fn();
     await runNativeUp({
       projectRoot: createTempDir(),
       selected: [api],
+      only: ["api"],
       dependencies: [],
       emit,
       exit: throwingExit,
@@ -1040,7 +1127,7 @@ describe("runNativeUp start", () => {
 
   it("prints (finished) instead of a URL for a one-shot that already finished (#5120)", async () => {
     const root = createTempDir();
-    const once = makeResource("once", "worker", {
+    const once = makeResource("once", "backend", {
       command: 'sh -c "echo done-once"',
       port: 4100,
       restart: "no",

@@ -1,6 +1,5 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkVolumes } from "../volumes.js";
 import { tempProject } from "./helpers.js";
@@ -16,7 +15,7 @@ describe("checkVolumes", () => {
     const result = checkVolumes(project.root);
     expect(result.didPass).toBe(false);
     expect(result.message).toContain("must stay inside the project");
-    expect(result.message).toContain(join("services", "app", "api", "service.json"));
+    expect(result.message).toContain("services/app/api/service.json");
     expect(result.fix).toContain("named volume");
   });
 

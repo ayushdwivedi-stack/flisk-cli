@@ -17,8 +17,10 @@ interface HostSpec {
     globalFile: string | null;
     /** The skill directories the host reads, relative to the project root. */
     skillDirs: readonly string[];
-    /** What to do after connecting. */
+    /** What to do after connecting in a project. */
     next: string[];
+    /** User-level instructions for hosts with different global setup steps. */
+    globalNext?: string[];
 }
 export declare const HOST_SPECS: Record<ConnectHost, HostSpec>;
 /** Resolve a host name or alias, or throw a FliskError that lists the hosts and the closest match. */

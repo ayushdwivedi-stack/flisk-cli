@@ -10,6 +10,7 @@ import {
   declaresCommand,
   formatImageOnlyRuntimeRefusal,
   formatMixedRuntimeRefusal,
+  isLocalRuntime,
   isNativeProject,
   resolveRuntimeMode,
   validateNativeServiceFields,
@@ -235,6 +236,30 @@ describe("runtime mode of a selection", () => {
     expect(isNativeProject([built, api])).toBe(false);
   });
 
+  it("treats a blank project as local-runtime (#119)", () => {
+    expect(isLocalRuntime([])).toBe(true);
+  });
+
+  it("treats local processes and ready-made image containers as local-runtime (#119)", () => {
+    const api = nativeResource("api");
+    const db = makeResource("postgres", "bring-your-own", { image: "postgres:15-alpine" });
+    expect(isLocalRuntime([api])).toBe(true);
+    expect(isLocalRuntime([api, db])).toBe(true);
+  });
+
+  it("treats an image-only project as not local-runtime (#119)", () => {
+    const db = makeResource("postgres", "bring-your-own", { image: "postgres:15-alpine" });
+    expect(isLocalRuntime([db])).toBe(false);
+  });
+
+  it("treats a service built from a Dockerfile as not local-runtime (#119)", () => {
+    const built = makeResource("worker", "bring-your-own", { dockerfile: "Dockerfile" });
+    const api = nativeResource("api");
+    expect(isLocalRuntime([built])).toBe(false);
+    expect(isLocalRuntime([built, api])).toBe(false);
+    expect(isLocalRuntime([makeResource("api", "backend")])).toBe(false);
+  });
+
   it("names the misspelled keys of the services in a mixed-runtime refusal", () => {
     const refusal = formatMixedRuntimeRefusal(
       ["web"],
@@ -258,6 +283,13 @@ describe("the refusal messages", () => {
         "Give the Docker services an `image` instead of a Dockerfile, give every service a `command`, or remove `command` from the local services to run everything in Docker.",
       ].join("\n"),
     );
+  });
+
+  it("explains shared database resources accurately when mixed with local processes (#587)", () => {
+    const refusal = formatMixedRuntimeRefusal(["web"], [], [], ["dbpg"]);
+    expect(refusal).toContain("shared database resource (dbpg)");
+    expect(refusal).toContain("Docker/Tilt runtime");
+    expect(refusal).not.toContain("Give the Docker services an `image` instead of a Dockerfile");
   });
 
   it("names the image and suggests a local service for an image-only selection", () => {

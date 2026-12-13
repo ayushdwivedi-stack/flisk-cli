@@ -3,7 +3,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cleanEnv,
   createTempDir,
@@ -12,6 +12,23 @@ import {
   parseEnvelope,
   runFlisk,
 } from "../../test-support/index.js";
+import { createUpRun, type UpOptions } from "../up-steps.js";
+
+// The deferred-warning tests below must not depend on the host disk or a Docker daemon
+// (a Windows host can report no statfs reading at all): give the guard a deterministic
+// reading — 20 GiB on the host, 10 GiB in the Docker VM — while keeping the real
+// enforceDiskGuard/evaluateDisk threshold and wording logic. The subprocess tests
+// above run the built CLI in its own process and are unaffected.
+vi.mock("../../utils/disk-guard.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../utils/disk-guard.js")>();
+  const gib = 1024 ** 3;
+  return {
+    ...original,
+    readDockerVmFreeGib: () => 10,
+    enforceDiskGuard: (deps: Parameters<typeof original.enforceDiskGuard>[0]) =>
+      original.enforceDiskGuard({ ...deps, statfs: () => ({ bavail: 20, bsize: gib }) }),
+  };
+});
 
 const FIXTURE = join(__dirname, "../../../../tests/fixtures/unopinionated");
 
@@ -108,4 +125,60 @@ describe("flisk up disk guard (cycles 1 and 2)", () => {
     expect(JSON.stringify(up.data.diskWarning)).not.toMatch(/image|docker|prune/i);
     runFlisk(["down", "--json"], { cwd: dir, env: fullEnv });
   }, 90_000);
+});
+
+describe("deferred container disk warning (#97)", () => {
+  const options: UpOptions = {
+    verbose: false,
+    quiet: false,
+    dryRun: false,
+    force: false,
+    ignoreDrift: false,
+    ignoreVersion: false,
+    json: false,
+    wait: false,
+  };
+
+  function forcedWarnRun(): { run: ReturnType<typeof createUpRun>; warned: string[] } {
+    vi.stubEnv("FLISK_DISK_MIN_GIB", "0");
+    vi.stubEnv("FLISK_DISK_WARN_GIB", "99999999");
+    const warned: string[] = [];
+    vi.spyOn(console, "warn").mockImplementation((line: string) => warned.push(line));
+    return { run: createUpRun(undefined, options), warned };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("holds the container warning until flushDiskWarning, after selection validates the stack", () => {
+    const { run, warned } = forcedWarnRun();
+    run.guardDisk(true);
+    expect(warned.join("\n")).not.toContain("GiB free");
+    expect(run.diskWarning).toMatchObject({
+      level: "warn",
+      freeGib: 10,
+      source: "docker-vm",
+      warnBelowGib: 99999999,
+    });
+
+    run.flushDiskWarning();
+    const text = warned.join("\n");
+    expect(text).toContain(
+      "10.0 GiB free on the Docker VM disk: below 99999999 GiB; image builds fail below 0 GiB",
+    );
+    expect(text).toContain("docker builder prune -f");
+
+    run.flushDiskWarning();
+    expect(warned.join("\n")).toBe(text);
+  });
+
+  it("still prints the native warning immediately, after native selection", () => {
+    const { run, warned } = forcedWarnRun();
+    run.guardDisk(false);
+    expect(warned.join("\n")).toContain(
+      "20.0 GiB free on this machine: below 99999999 GiB; logs and installs fail below 0 GiB",
+    );
+  });
 });

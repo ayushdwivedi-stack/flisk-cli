@@ -1,4 +1,5 @@
 import type { DiscoveredResource } from "../types/index.js";
+import { FliskError } from "./errors.js";
 /** What a project's selected services need from the machine to run. */
 export type RuntimeMode = "native" | "container";
 /** True when the manifest declares a non-empty top-level `command`. */
@@ -45,7 +46,7 @@ export declare function resolveRuntimeMode(selected: DiscoveredResource[], all?:
 };
 /** The refusal for a selection that mixes native and container services. `typoNotes` names near-miss
  * service.json keys of the services in the error, so a `comand` reads as the cause, not the Dockerfile mix. */
-export declare function formatMixedRuntimeRefusal(nativeNames: string[], containerNames: string[], typoNotes?: readonly string[]): string;
+export declare function formatMixedRuntimeRefusal(nativeNames: string[], containerNames: string[], typoNotes?: readonly string[], sharedDatabaseNames?: readonly string[]): string;
 /**
  * The refusal for a selection of ready-made images alone in a project with local-process services. The run is not mixed:
  * it contains no local process, and an image starts only next to one (a container run would make Tilt discover the
@@ -58,5 +59,21 @@ export declare function formatImageOnlyRuntimeRefusal(imageNames: string[], nati
  * empty project is not native.
  */
 export declare function isNativeProject(resources: readonly DiscoveredResource[]): boolean;
+/**
+ * True when a project runs its services as local processes: at least one service declares a
+ * `command` and every other service is a ready-made image container (a mixed run, which still
+ * needs Docker for those). An image-only project is not local-runtime: it takes the Docker path,
+ * so it keeps the full configuration (#119). Vacuously true when there are no services, so a
+ * blank project is local-runtime too. A local-runtime project needs only the `version`, `project`
+ * and `discovery` blocks of `.flisk/project.json` (#119).
+ */
+export declare function isLocalRuntime(resources: readonly DiscoveredResource[]): boolean;
 /** The program a shell command runs first (`node` for `PORT=1 node server.js`), or null when it cannot be told. */
 export declare function commandProgram(command: string): string | null;
+/**
+ * The refusal for the shared Postgres in a local-process project. It has no ready-made image, so it cannot join a
+ * local run, and `flisk up` refuses to mix it with the services that declare `command`. `flisk tool add postgresql` and
+ * `flisk resource --type database --framework postgres` both refuse with it, before anything is written or printed as a
+ * next step that would fail. `toolId` and `name` build the command to run again once the project runs in Docker.
+ */
+export declare function sharedPostgresRefusal(title: string, toolId: string, name: string, projectName: string | undefined): FliskError;

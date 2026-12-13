@@ -3,7 +3,7 @@
 import chalk from "chalk";
 import { checkDuplicateResourceNames } from "../doctor-wiring.js";
 import { discoverResourcesFromRoot } from "../services.js";
-import { checkCircularDependencies, checkDependsOnShape } from "./dependencies.js";
+import { checkCircularDependencies, checkDependsOnShape, checkUnknownDependsOn, } from "./dependencies.js";
 import { checkCustomDockerfiles } from "./dockerfiles.js";
 import { checkServiceFields } from "./fields.js";
 import { checkServicePorts } from "./ports.js";
@@ -23,6 +23,7 @@ export function enforceServiceConfigGate(projectRoot, options = {}, exit = proce
         checkRequiredSecrets(projectRoot, resources),
         checkDependsOnShape(projectRoot, resources),
         checkCircularDependencies(projectRoot, resources),
+        checkUnknownDependsOn(projectRoot, resources),
         checkServicePorts(projectRoot, resources),
         checkSidecars(projectRoot, resources),
         checkVolumes(projectRoot, resources),

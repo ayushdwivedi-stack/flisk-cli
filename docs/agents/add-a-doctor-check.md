@@ -28,7 +28,7 @@ A doctor check is a small function that returns one `CheckResult`. This checklis
    }
    ```
 
-   Required fields are `name`, `didPass` and `message`. Optional fields: `fix`, `isSkipped` (check could not run meaningfully, not a failure), `isWarning` (fails only under `--strict`), and `observed` (structured metadata for the machine report). Keep `name` stable — it appears in `flisk doctor --json`.
+   Required fields are `name`, `didPass` and `message`. Optional fields: `fix`, `isSkipped` (check could not run meaningfully, not a failure), `isWarning` (fails only under `--strict`), `status`, and `observed` (structured metadata for the machine report). When skipping, use `skippedCheck(name, message)` (or set `didPass: null` with `isSkipped: true`) — never `didPass: true` with `isSkipped: true`. Keep `name` stable — it appears in `flisk doctor --json`.
 
 2. **Choose the section**: Machine checks inspect the host; Project checks inspect the current project. Add a row to the matching table:
    - Machine, Docker stack: `CONTAINER_MACHINE_CHECKS` in `cli/src/commands/doctor/checks/machine.ts`.

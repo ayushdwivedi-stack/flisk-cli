@@ -294,7 +294,7 @@ describe("error handling", () => {
       await expect(
         completionCommand.parseAsync(["node", "flisk", "bogus-shell"], { from: "node" }),
       ).rejects.toThrow("process.exit");
-      expectExit(1);
+      expectExit(2);
 
       expect(stdout).toHaveLength(0);
       expect(logSpy).not.toHaveBeenCalled();

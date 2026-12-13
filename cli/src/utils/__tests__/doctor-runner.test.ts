@@ -26,8 +26,37 @@ describe("doctor runner", () => {
       () => pass("Bun"),
     ];
     const results = await runChecks(checks, { all: true });
-    expect(results[1]).toMatchObject({ name: "Service Health", isSkipped: true, didPass: true });
+    expect(results[1]).toMatchObject({
+      name: "Service Health",
+      isSkipped: true,
+      didPass: null,
+      status: "skipped",
+    });
     expect(results[2]).toMatchObject({ name: "Bun", didPass: true });
+  });
+
+  it("reports didPass null for every container-dependent skip when Docker is down", async () => {
+    const dependentNames = [
+      "Docker OS",
+      "Docker Versions",
+      "Docker Build Cache",
+      "Docker File Sharing",
+      "Compose event watchers",
+      "Colima Disk",
+      "Docker networks",
+      "Ingress Ports",
+      "Bun",
+    ];
+    const checks: DoctorCheckFn[] = [
+      () => fail(CONTAINER_RUNTIME_CHECK, "Cannot connect to the Docker daemon"),
+      ...dependentNames.map((name) => requiresContainerRuntime(name, () => pass(name))),
+    ];
+    const results = await runChecks(checks, { all: true });
+    const skipped = results.filter((result) => result.isSkipped);
+    expect(skipped).toHaveLength(dependentNames.length);
+    expect(skipped.every((result) => result.didPass === null)).toBe(true);
+    expect(skipped.every((result) => result.status === "skipped")).toBe(true);
+    expect(skipped.some((result) => result.didPass === true)).toBe(false);
   });
 
   it("starts independent --all checks together, defers Docker checks, and keeps input order", async () => {

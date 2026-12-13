@@ -62,7 +62,14 @@ export declare function gitUpgradeExecHandler({ version, versionError, }?: {
     versionError?: Error;
 }): (_cmd: string, args: string[]) => string;
 export declare function stubFetchLatestRelease(tag: string): void;
+export declare function stubFetchBinaryAndNpm({ tag, npmVersion, npmStatus, }: {
+    tag: string;
+    npmVersion?: string;
+    npmStatus?: number;
+}): void;
 export declare function stubFetchReleaseNotFound(): void;
+/** Stubs a standalone `flisk` binary on PATH whose `flisk version` reports `version`. */
+export declare function stubBinaryOnPath(root: string, version: string): string;
 export declare function stubFetchLatestThenAssetFailure(): void;
 type GitHubReleaseFetchOptions = {
     sumsText: string;
@@ -75,6 +82,9 @@ type UpgradeEnvelopeExpectation = {
     currentVersion: string;
     latestVersion: string;
     upgradeAvailable: boolean;
+    channel: string;
+    latestBinaryVersion?: string | null;
+    latestNpmVersion?: string | null;
     method: string;
     path: string;
     installations: {

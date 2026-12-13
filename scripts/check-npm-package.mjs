@@ -17,6 +17,8 @@
 //   (registry sites such as bundlephobia need one to size the package),
 // - has a "main" entry that imports a file the tarball does not ship.
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { posix } from "node:path";
 
 // Any "*.test.*" or "*.spec.*" file counts, whatever the extension (.ts, .py, .star, ...).
@@ -140,6 +142,74 @@ export function checkManifest(manifest, paths) {
 
 // readFile(path) returns a shipped file's text; without it the "main" entry's imports are not checked.
 // published accepts LEGACY_PUBLISHED_PATHS (see --published); test files stay forbidden either way.
+const README_LIMIT = 65_536;
+const README_WARN_AT = 60_000;
+
+export function checkReadme(readme) {
+  const bytes = Buffer.byteLength(readme);
+  const problems = [];
+  if (bytes >= README_LIMIT) problems.push(`README.md is ${bytes} bytes; npm requires fewer than ${README_LIMIT} bytes to avoid truncation`);
+  if (readme.includes("raw.githubusercontent.com/flisk-sh/flisk/")) {
+    problems.push("README.md references raw images in the retired flisk-sh/flisk repository");
+  }
+  return problems;
+}
+
+function warnAboutReadmeSize(readme) {
+  const bytes = Buffer.byteLength(readme);
+  if (bytes >= README_WARN_AT) console.warn(`check-npm-package: README.md is ${bytes} bytes, approaching the npm limit of ${README_LIMIT}`);
+}
+
+// CommonMark link destinations may contain balanced parentheses, and badge URLs use them in query
+// values (e.g. Shields "suffix=%20(online%2C%20total)"). Scan from the URL start until whitespace or
+// the first unbalanced ")", so the parenthesized part is kept and the link's own closing ")" is not.
+function readUrl(text, start) {
+  let depth = 0;
+  let end = start;
+  for (; end < text.length; end += 1) {
+    const char = text[end];
+    if (/\s/.test(char)) break;
+    if (char === "(") depth += 1;
+    else if (char === ")") {
+      if (depth === 0) break;
+      depth -= 1;
+    }
+  }
+  return text.slice(start, end);
+}
+
+// Every http(s) URL an image in the README points at, from both HTML <img src> and Markdown image syntax.
+export function extractImageUrls(readme) {
+  const urls = new Set(
+    Array.from(readme.matchAll(/<img\b[^>]*?\bsrc=["'](https?:\/\/[^"']+)["']/gi), ([, url]) => url),
+  );
+  for (const match of readme.matchAll(/!\[[^\]]*\]\((https?:\/\/)/g)) {
+    urls.add(readUrl(readme, match.index + match[0].length - match[1].length));
+  }
+  return urls;
+}
+
+async function checkReadmeImages(readme) {
+  const urls = extractImageUrls(readme);
+  const problems = [];
+  await Promise.all(Array.from(urls, async (url) => {
+    try {
+      const imageUrl = url.replaceAll("&amp;", "&");
+      const signal = AbortSignal.timeout(15_000);
+      let response = await fetch(imageUrl, { method: "HEAD", signal });
+      // Some badge providers serve images to GET requests only.
+      if (!response.ok) {
+        response = await fetch(imageUrl, { signal });
+        await response.body?.cancel();
+      }
+      if (!response.ok) problems.push(`README.md image returned HTTP ${response.status}: ${url}`);
+    } catch (error) {
+      problems.push(`README.md image check failed: ${url} (${error.message})`);
+    }
+  }));
+  return problems.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
 export function checkPackage(paths, manifest, { readFile, published = false } = {}) {
   const problems = [];
   const report = (title, list) => {
@@ -149,6 +219,9 @@ export function checkPackage(paths, manifest, { readFile, published = false } = 
   report("path(s) outside the allowlist", findUnexpectedPaths(paths, { published }));
   report("required path(s) missing", findMissingPaths(paths));
   problems.push(...checkManifest(manifest, paths));
+  if (readFile && !published && paths.includes("README.md")) {
+    problems.push(...checkReadme(readFile("README.md")));
+  }
   if (readFile && manifest.main) {
     const main = manifest.main.replace(/^\.\//, "");
     report(`file(s) imported by "main" (${main}) missing`, findMissingImports(main, paths, readFile));
@@ -158,7 +231,7 @@ export function checkPackage(paths, manifest, { readFile, published = false } = 
 
 export function readTarball(tarball) {
   const paths = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" })
-    .split("\n")
+    .split(/\r?\n/)
     .filter((line) => line && !line.endsWith("/"))
     .map((line) => line.replace(/^package\//, ""));
   const readFile = (path) => execFileSync("tar", ["-xzOf", tarball, `package/${path}`], { encoding: "utf8" });
@@ -166,8 +239,14 @@ export function readTarball(tarball) {
   return { paths, manifest, readFile };
 }
 
-const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
-if (isMain) {
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain && process.argv.includes("--prepublish")) {
+  const readme = readFileSync("README.md", "utf8");
+  warnAboutReadmeSize(readme);
+  const problems = [...checkReadme(readme), ...await checkReadmeImages(readme)];
+  for (const problem of problems) console.error(problem);
+  if (problems.length > 0) process.exitCode = 1;
+} else if (isMain) {
   const index = process.argv.indexOf("--tarball");
   const tarball = index === -1 ? undefined : process.argv[index + 1];
   if (!tarball) {
@@ -176,6 +255,7 @@ if (isMain) {
   }
   const published = process.argv.includes("--published");
   const { paths, manifest, readFile } = readTarball(tarball);
+  if (!published && paths.includes("README.md")) warnAboutReadmeSize(readFile("README.md"));
   const problems = checkPackage(paths, manifest, { readFile, published });
   if (problems.length > 0) {
     console.error(`check-npm-package: ${manifest.name}@${manifest.version} has problems:`);

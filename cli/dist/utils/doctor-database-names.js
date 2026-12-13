@@ -57,7 +57,7 @@ export async function checkDuplicateDatabaseNames(lookup = defaultLookup) {
         }
         : {
             name: "Database Name Collisions",
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "No shared-Postgres database name is claimed by more than one running stack",
         };

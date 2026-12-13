@@ -200,6 +200,25 @@ describe("detectInstallation and detectInstallationForPath", () => {
     });
   });
 
+  it("keeps a source checkout linked into ~/.bun/bin classified as git (#275)", () => {
+    const root = join(tempDir, "flisk-cli");
+    const script = join(root, "cli", "bin", "flisk.js");
+    mkdirSync(dirname(script), { recursive: true });
+    mkdirSync(join(root, ".git"));
+    writeFileSync(script, "#!/usr/bin/env node");
+    const link = join(tempDir, ".bun", "bin", "flisk");
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(script, link);
+    m.findOnPathMock.mockReturnValue(link);
+    const originalArgv1 = process.argv[1];
+    process.argv[1] = link;
+    try {
+      expect(upgrade.detectInstallation()).toEqual({ method: "git", path: realpathSync(root) });
+    } finally {
+      process.argv[1] = originalArgv1 as string;
+    }
+  });
+
   it("treats the running binary in the Cellar as Homebrew, so it is never replaced", () => {
     const execPath = "/opt/homebrew/Cellar/flisk/1.4.44/libexec/flisk";
     const info = upgrade.classifyRunningInstall(execPath, "", "darwin");
@@ -227,6 +246,30 @@ describe("detectInstallation and detectInstallationForPath", () => {
     expect(upgrade.managedUpgradeMessage({ method: "scoop", path: execPath })).toContain(
       "scoop update flisk",
     );
+  });
+
+  it.each([
+    ["bun", "/Users/dev/.bun/bin/bun"],
+    ["node", "/usr/local/bin/node"],
+  ])(
+    "reports the running Bun global install launched by %s, not another flisk on PATH (#275)",
+    (_runtime, execPath) => {
+      const script = "/Users/dev/.bun/install/global/node_modules/@flisk-sh/flisk/cli/bin/flisk.js";
+      expect(upgrade.classifyRunningInstall(execPath, script, "darwin")).toEqual({
+        method: "bun",
+        path: script,
+      });
+    },
+  );
+
+  it("does not classify bun running a source checkout as an install (#275)", () => {
+    expect(
+      upgrade.classifyRunningInstall(
+        "/Users/dev/.bun/bin/bun",
+        "/work/flisk-cli/cli/src/index.ts",
+        "darwin",
+      ),
+    ).toBeNull();
   });
 
   it("still treats a binary outside the Cellar as a standalone binary", () => {

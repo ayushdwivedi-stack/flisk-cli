@@ -1,8 +1,16 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import type { DiscoveredResource } from "../types/index.js";
 import { parseEnv } from "./env-validator.js";
 
@@ -84,4 +92,55 @@ export function ensureGeneratedSecrets(
   if (exists) appendFileSync(path, block);
   else writeFileSync(path, block, { mode: 0o600 });
   return missing;
+}
+
+/**
+ * Tightens a `.env` that was written wider than 0600 to 0600. The importer runs in its own
+ * package and writes the `.env` it builds from Compose environment values as 0644 (#120), so
+ * `flisk import` tightens the file after a successful run instead. Returns true when the mode
+ * was changed; a missing file or one already at 0600 (or tighter) is left alone.
+ */
+export function tightenEnvFileMode(projectRoot: string, envFilePath?: string): boolean {
+  const path = envFilePath ?? join(projectRoot, ".env");
+  if (!existsSync(path)) return false;
+  if ((statSync(path).mode & 0o077) === 0) return false;
+  chmodSync(path, 0o600);
+  return true;
+}
+
+/**
+ * Secures the `.env` before the importer runs (#120): an existing file wider than 0600 is
+ * tightened to 0600, and a missing file is created empty at 0600, so the secret values the
+ * importer appends are never readable at 0644 — not in the window between the write and the
+ * post-run tighten, and not when the import is interrupted. The importer itself writes with
+ * `writeFileSync` and no mode, which keeps an existing file's mode, so a pre-secured file stays
+ * 0600 whatever the importer does. Returns whether the file was created by this call, so the
+ * caller can remove it again when the import wrote nothing to it; null when the directory does
+ * not exist (nothing to secure).
+ */
+export function secureEnvFileForImport(
+  projectRoot: string,
+  envFilePath?: string,
+): { created: boolean } | null {
+  const path = envFilePath ?? join(projectRoot, ".env");
+  if (!existsSync(dirname(path))) return null;
+  if (existsSync(path)) {
+    tightenEnvFileMode(projectRoot, envFilePath);
+    return { created: false };
+  }
+  writeFileSync(path, "", { mode: 0o600 });
+  return { created: true };
+}
+
+/**
+ * Removes a `.env` that is still empty, so a pre-secured file does not linger when the import
+ * wrote no environment values to it. Returns true when a file was removed; a missing file or
+ * one with any content is left alone.
+ */
+export function discardEmptyEnvFile(projectRoot: string, envFilePath?: string): boolean {
+  const path = envFilePath ?? join(projectRoot, ".env");
+  if (!existsSync(path)) return false;
+  if (readFileSync(path, "utf-8") !== "") return false;
+  rmSync(path);
+  return true;
 }

@@ -17,6 +17,12 @@ import type { DiscoveredResource } from "../types/index.js";
 export declare const NATIVE_CONTAINER_LABEL = "sh.flisk.native-root";
 /** True for a service a mixed run starts as a container: a ready-made `image`, no `command`, nothing to build. */
 export declare function isNativeContainerService(resource: DiscoveredResource): boolean;
+/**
+ * A container in a local-process run that answers no HTTP: no HTTP health path (none declared, or the health check is disabled
+ * or a command or port probe). Its address is `localhost:<port>`, not a web link. A `webUi: true` container is always HTTP.
+ * Shared by the run plan (`url`) and `flisk status` / `flisk networks`, so every surface prints the same address.
+ */
+export declare function isNonHttpNativeContainer(resource: DiscoveredResource): boolean;
 /** The container name for a service: one per project and service, so a second `flisk up` replaces the first. */
 export declare function nativeContainerName(projectName: string, service: string): string;
 /** Quotes one word for /bin/sh. */

@@ -1,3 +1,4 @@
+import * as http from "node:http";
 export declare const AGENT_REQUEST_TIMEOUT_MS = 10000;
 /** One row of an agent's `GET /sessions` answer. Fields the agent did not send are null. */
 export interface AgentSessionSummary {
@@ -40,6 +41,7 @@ export declare function formatAgentToolCalls(body: unknown): string[];
 export type AgentReply = {
     kind: "ok";
     body: unknown;
+    headers?: http.IncomingHttpHeaders;
 } | {
     kind: "not-running";
 } | {

@@ -125,7 +125,7 @@ describe("checkDockerFileSharing", () => {
       hasDocker: true,
     });
 
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain("file sharing was not tested");
     expect(result.message).toContain("Unable to find image 'alpine:latest' locally");
@@ -180,7 +180,7 @@ describe("checkDockerFileSharing", () => {
       hasDocker: true,
     });
 
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain("Docker daemon is unreachable");
     expect(result.message).toContain("file sharing was not tested");
@@ -311,7 +311,7 @@ describe("checkDockerFileSharing", () => {
     });
 
     expect(Boolean(result.isSkipped)).toBe(skipped);
-    expect(result.didPass).toBe(skipped);
+    expect(result.didPass).toBe(skipped ? null : false);
   });
 
   it("skips when Docker CLI is not installed", async () => {
@@ -321,7 +321,7 @@ describe("checkDockerFileSharing", () => {
     });
 
     expect(result.name).toBe(DOCKER_FILE_SHARING_CHECK);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
   });
 

@@ -117,7 +117,7 @@ jobs:
           # shellcheck disable=SC2086 # LATEST and REGISTRIES are word lists on purpose
           bash scripts/release/push-flisk-image.sh "$ASSETS" "$VERSION" $LATEST $REGISTRIES
 
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # Verify with: cosign verify ghcr.io/flisk-sh/flisk:<version> --certificate-identity-regexp
       # 'https://github.com/flisk-sh/flisk-cli/.github/workflows/publish-cli-image\.yml@.*'

@@ -294,6 +294,74 @@ describe("project-config", () => {
         expect(normalized.problems).toHaveLength(1);
       }
     });
+
+    it("fills the defaults for a trimmed local-runtime file (#119)", () => {
+      const normalized = normalizeProjectConfig({
+        version: "1.0",
+        project: { name: "local-app", version: "1.0.0" },
+        discovery: { paths: ["services/*/*"] },
+      });
+      expect(normalized.ok).toBe(true);
+      if (normalized.ok) {
+        expect(normalized.config.phases.pre_alpha.enabledStacks).toEqual([
+          "proxy",
+          "database-management",
+        ]);
+        expect(normalized.config.phases.alpha.enabledStacks).toEqual([]);
+        expect(normalized.config.optional_infra).toEqual({
+          monitoring: false,
+          elk: false,
+          debezium: false,
+          golden_image: true,
+          verdaccio: false,
+        });
+        expect(normalized.config.discovery).toEqual({ paths: ["services/*/*"] });
+      }
+    });
+
+    it("fills the default discovery paths when discovery is missing (#119)", () => {
+      const normalized = normalizeProjectConfig({
+        version: "1.0",
+        project: { name: "local-app", version: "1.0.0" },
+        phases: projectConfig().phases,
+        optional_infra: projectConfig().optional_infra,
+      });
+      expect(normalized.ok).toBe(true);
+      if (normalized.ok) expect(normalized.config.discovery).toEqual({ paths: ["services/*/*"] });
+    });
+
+    it("still rejects a wrong-typed phases block instead of defaulting it (#119)", () => {
+      const normalized = normalizeProjectConfig({
+        version: "1.0",
+        project: { name: "local-app", version: "1.0.0" },
+        phases: "pre_alpha",
+        discovery: { paths: ["services/*/*"] },
+      });
+      expect(normalized.ok).toBe(false);
+      if (!normalized.ok) {
+        expect(normalized.problems.map((p) => p.field)).toContain("phases");
+      }
+    });
+
+    it("returns fresh copies of the defaults on every call (#119)", () => {
+      const first = normalizeProjectConfig({
+        version: "1.0",
+        project: { name: "local-app", version: "1.0.0" },
+        discovery: { paths: ["services/*/*"] },
+      });
+      if (first.ok) first.config.phases.pre_alpha.enabledStacks.push("mutated");
+      const second = normalizeProjectConfig({
+        version: "1.0",
+        project: { name: "local-app", version: "1.0.0" },
+        discovery: { paths: ["services/*/*"] },
+      });
+      if (second.ok) {
+        expect(second.config.phases.pre_alpha.enabledStacks).toEqual([
+          "proxy",
+          "database-management",
+        ]);
+      }
+    });
   });
 
   describe("isTiltfileOrchestration", () => {

@@ -117,7 +117,7 @@ beforeEach(() => {
   });
   mocks.checkDockerVersions.mockResolvedValue({
     name: "Docker Versions",
-    didPass: true,
+    didPass: null,
     isSkipped: true,
     message: "Could not read Docker Engine/Compose versions - skipped version check",
   });

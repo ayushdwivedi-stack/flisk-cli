@@ -131,6 +131,18 @@ describe("flisk up --env-file", () => {
 
   it.each([
     {
+      name: "invalid pin",
+      versionConfig: { pinnedFliskVersion: "v1.4.34" },
+      expectedCode: "FLISK_VERSION_INVALID",
+      expectedMessage: "without a prefix, prerelease, or build metadata",
+    },
+    {
+      name: "invalid minimum",
+      versionConfig: { minFliskVersion: null },
+      expectedCode: "FLISK_VERSION_INVALID",
+      expectedMessage: "Remove the field if there is no minimum",
+    },
+    {
       name: "pinned version mismatch",
       versionConfig: { pinnedFliskVersion: "999.999.999" },
       expectedCode: "FLISK_VERSION_MISMATCH",

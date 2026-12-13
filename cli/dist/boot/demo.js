@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { cwd } from "node:process";
@@ -8,7 +8,7 @@ import chalk from "chalk";
 import { tiltWatchPorts } from "../utils/demo-args.js";
 import { directoryStats } from "../utils/directory-stats.js";
 import { formatBytes } from "../utils/formatting.js";
-import { checkColimaGate, checkPlatformGate } from "./error-gate.js";
+import { checkColimaGate, checkPlatformGate, checkRootOptionGates } from "./error-gate.js";
 /**
  * `flisk <template>` and `flisk --template <name>`: the one-command flow. It clones a starter,
  * installs the CLI globally, boots the stack and opens the frontend.
@@ -17,9 +17,30 @@ import { checkColimaGate, checkPlatformGate } from "./error-gate.js";
  *          the one-command flow and boot should continue to `parseAsync`.
  */
 export async function runDemoBootstrap(input) {
+    const gateCode = checkRootOptionGates(input.rootOptions);
+    if (gateCode !== undefined)
+        return gateCode;
     const templateArg = input.rootOptions.template;
+    const destinationArg = input.rootOptions.dir ?? input.rootOptions.project;
+    if ((templateArg || input.rootOptions.reset) && input.rootOptions.usedDeprecatedProject) {
+        console.error(chalk.yellow("Note: --project is deprecated for `flisk demo` and templates; use --dir <path> instead."));
+    }
     if (input.rootOptions.reset) {
         return resetDemoFolders(input);
+    }
+    if (templateArg && destinationArg) {
+        const path = resolve((input.cwd ?? cwd)(), destinationArg);
+        // A missing target can be created; an existing path must resolve to a directory. `statSync`
+        // follows valid directory links, while `lstatSync` lets us reject a dangling link (#514).
+        const pathInfo = lstatSync(path, { throwIfNoEntry: false });
+        const targetInfo = pathInfo?.isSymbolicLink()
+            ? statSync(path, { throwIfNoEntry: false })
+            : pathInfo;
+        if (pathInfo !== undefined && !targetInfo?.isDirectory()) {
+            console.error(chalk.yellow(`${path} is not a folder.`));
+            console.error(chalk.gray("  Use --dir <path> with a new or empty folder."));
+            return 1;
+        }
     }
     if (templateArg === "demo") {
         const nativeCode = await runNativeDemoFallback(input);
@@ -43,7 +64,7 @@ async function resetDemoFolders(input) {
     const { isNativeDemoFolder, NATIVE_DEMO_DIR } = await import("../utils/native-demo.js");
     const { PROJECT_TEMPLATES } = await import("../utils/project-templates.js");
     const { stopDemoStack } = await import("../utils/demo-reset.js");
-    const project = input.rootOptions.project;
+    const project = input.rootOptions.dir ?? input.rootOptions.project;
     const candidates = project
         ? [isAbsolute(project) ? project : resolve(cwdFn(), project)]
         : [
@@ -116,8 +137,9 @@ async function runNativeDemoFallback(input) {
     });
     if (!reason)
         return undefined;
-    const destination = input.rootOptions.project
-        ? resolve(cwdFn(), input.rootOptions.project)
+    const destinationArg = input.rootOptions.dir ?? input.rootOptions.project;
+    const destination = destinationArg
+        ? resolve(cwdFn(), destinationArg)
         : join(home(), ".flisk", NATIVE_DEMO_DIR);
     return runNativeDemo({
         destination,
@@ -129,7 +151,7 @@ async function runNativeDemoFallback(input) {
 /** The full starter flow: clone, project setup, dependencies, stack, browser. */
 async function runTemplateDemo(input, templateArg) {
     const { rootOptions } = input;
-    const projectArg = rootOptions.project;
+    const projectArg = rootOptions.dir ?? rootOptions.project;
     const platform = input.platform ?? process.platform;
     const env = input.env ?? process.env;
     const cwdFn = input.cwd ?? cwd;
@@ -206,7 +228,7 @@ async function runTemplateDemo(input, templateArg) {
     if (hasPreviousDemo) {
         if (!existsSync(join(destination, ".flisk", "project.json"))) {
             console.log(chalk.yellow(`${destination} already exists and is not a Flisk project.`));
-            console.log(chalk.gray("  Remove it, or use --project <dir> to put the demo somewhere else."));
+            console.log(chalk.gray("  Remove it, or use --dir <path> to put the demo somewhere else."));
             return 1;
         }
         // A stack for this project may already be running (the same example in another folder

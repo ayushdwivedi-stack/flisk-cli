@@ -72,9 +72,16 @@ describe("tool list", () => {
     });
     const result = await tool?.handler({});
     expect(run).not.toHaveBeenCalled();
-    expect(result).toEqual({ data: { templates: listProjectTemplates() }, isError: false });
-    const data = result?.data as { templates: { key: string }[] } | undefined;
-    const keys = (data?.templates ?? []).map((t) => t.key);
+    expect(result).toEqual({
+      data: { schemaVersion: 1, data: { templates: listProjectTemplates() }, errors: [] },
+      isError: false,
+    });
+    const envelope = result?.data as
+      | { schemaVersion: number; data: { templates: { key: string }[] }; errors: unknown[] }
+      | undefined;
+    expect(envelope?.schemaVersion).toBe(1);
+    expect(envelope?.errors).toEqual([]);
+    const keys = (envelope?.data.templates ?? []).map((t) => t.key);
     expect(keys).toEqual(Object.keys(PROJECT_TEMPLATES));
     expect(keys).toEqual(expect.arrayContaining(["launch", "portal", "fullstack"]));
   });

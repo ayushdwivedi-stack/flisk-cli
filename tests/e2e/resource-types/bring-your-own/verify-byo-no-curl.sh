@@ -9,7 +9,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../../../.." && pwd)"
 fixture="$root/tests/e2e/fixtures/byo-no-curl"
-[ -d "$fixture" ] || { echo "no such fixture: $fixture" >&2; exit 2; }
+[[ -d "$fixture" ]] || { echo "no such fixture: $fixture" >&2; exit 2; }
 
 pid="$$"
 proj="nocurl$pid"
@@ -64,7 +64,7 @@ flisk_exit=$?
 elapsed=$((SECONDS - started))
 set -e
 
-if [ "$flisk_exit" -eq 0 ]; then
+if [[ "$flisk_exit" -eq 0 ]]; then
   echo "FAIL: flisk up app --wait succeeded unexpectedly" >&2
   exit 1
 fi
@@ -84,7 +84,7 @@ if ! echo "$flisk_out" | grep -q "$res"; then
 fi
 
 cid="$(docker ps -aq --filter "name=${proj}.*${res}" | head -n 1)"
-if [ -n "$cid" ]; then
+if [[ -n "$cid" ]]; then
   health_json="$(docker inspect "$cid" --format '{{json .State.Health}}' 2>/dev/null || true)"
   echo "Container health status: $health_json"
   if echo "$health_json" | grep -qi "curl"; then

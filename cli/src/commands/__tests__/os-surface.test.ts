@@ -14,6 +14,7 @@ import {
   parsePort,
   resolveOsProject,
 } from "../os/surface.js";
+import { osCommand } from "../os.js";
 import { host } from "./os-fakes.js";
 
 /**
@@ -149,5 +150,29 @@ describe("parsePort", () => {
   it.each(["abc", "-1", "65536", "4.5", "", " "])("rejects %j with a hint", (value) => {
     expect(() => parsePort(value)).toThrow(FliskError);
     expect(() => parsePort(value)).toThrow(/--port must be an integer from 0 to 65535/);
+  });
+});
+
+describe("flisk os --help", () => {
+  it("shows an Examples section with copy-pasteable usage", () => {
+    let help = "";
+    osCommand.configureOutput({ writeOut: (text) => (help += text) });
+    osCommand.outputHelp();
+    expect(help).toContain("Examples:");
+    expect(help).toContain("flisk os");
+    expect(help).toContain("flisk os --project ./my-app");
+    expect(help).toContain("flisk os --no-open --json");
+  });
+
+  it("uses the shared --project <path> placeholder and wording (#726)", () => {
+    let help = "";
+    osCommand.configureOutput({ writeOut: (text) => (help += text) });
+    osCommand.outputHelp();
+    const normalized = help.replace(/\s+/g, " ");
+    expect(normalized).toContain("--project <path>");
+    expect(normalized).toContain(
+      "Use the Flisk project in this folder (default: the current project)",
+    );
+    expect(normalized).not.toContain("--project <dir>");
   });
 });

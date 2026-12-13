@@ -145,7 +145,7 @@ describe("flisk <cmd> --verbose on the built CLI (#3890)", () => {
       ["version", "--verbose"],
     ]) {
       const result = runFlisk(args, { cwd, env: quiet });
-      expect(result.stderr, args.join(" ")).not.toContain("unknown option '--verbose'");
+      expect(result.stderr, args.join(" ")).not.toContain("Unknown option '--verbose'");
     }
   });
 
@@ -198,7 +198,7 @@ describe("flisk <cmd> --verbose on the built CLI (#3890)", () => {
     const cwd = createTempProject({ projectJson: null });
     const result = runFlisk(["networks", "--bogus"], { cwd, env: quiet });
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("unknown option '--bogus'");
+    expect(result.stderr).toContain("Unknown option '--bogus'");
   });
 
   it("keeps `flisk version --verbose` showing the verbose version", () => {

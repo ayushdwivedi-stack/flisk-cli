@@ -1,6 +1,6 @@
 # ⚡ Flisk mega cheat sheet
 
-> Every `flisk` command, alias and flag on one page. Taken from `flisk <command> --help` for **v1.3.125**. Your version may differ, so run `flisk <command> --help` to check.
+> A quick reference to the commands in `flisk --help`, with examples and commonly used flags. Run `flisk <command> --help` for the full options for your installed version.
 
 **Jump to:** [🚀 Start](#-first-five-minutes) · [🔥 Top 10](#-top-10) · [🗺️ Map](#️-how-it-fits-together) · [🌍 Project](#-project) · [📦 Resources](#-resources) · [🗂️ Stacks](#️-stacks) · [▶️ Lifecycle](#️-lifecycle) · [⚙️ Config](#️-configuration) · [🩺 Diagnostics](#-diagnostics-and-tooling) · [🤖 JSON](#-json-output-and-exit-codes) · [🌱 Env](#-environment-variables) · [📁 Files](#-files-flisk-writes) · [🍳 Recipes](#-recipes)
 
@@ -59,6 +59,8 @@ flowchart LR
 
 ## ⬆️ Install and update
 
+### `flisk upgrade` (alias `update`)
+
 ```bash
 curl -fsSL https://flisk.sh/install.sh | sh
 flisk upgrade                 # alias: flisk update
@@ -76,13 +78,19 @@ flisk version                 # aliases: flisk v, flisk -v, flisk --version
 | `-h`, `--help` | Help. `flisk help <command>` works too |
 | `flisk --doctor` | Same as `flisk doctor` |
 
-`--project <path>` is accepted by `up`, `down`, `restart`, `status`, `logs`, `connect`, `stacks`, `resources`, `networks`, `doctor` and `config` (including its `regenerate`, `migrate`, `verify`, `explain`, `enable-infra` and `disable-infra` subcommands). It runs the command against the Flisk project in that folder from any working directory.
+`--project <path>` is accepted by `up`, `down`, `restart`, `status`, `wait`, `logs`, `os`, `connect`, `stacks`, `resources`, `networks`, `doctor` and `config` (including its `regenerate`, `migrate`, `verify`, `explain`, `enable-infra` and `disable-infra` subcommands). It runs the command against the existing Flisk project in that folder from any working directory (never creates one). For the `flisk demo` / starter clone destination, use `--dir <path>` (`--project` is kept as a deprecated alias).
+
+### `flisk help [command]`
+
+Show the command list with `flisk help` or get command-specific options with `flisk help <command>`.
 
 ## 📋 Commands at a glance
 
 | Command | Aliases | What it does |
 | --- | --- | --- |
+| `flisk demo` | | Clone and run a demo app |
 | `flisk create [name]` | | Pick what you are building with a few key presses and get a project that runs |
+| `flisk tool <subcommand>` | | Browse the tool catalogue or add a tool to the project |
 | `flisk project [template]` | `init` | Create or check the project's master configs, or clone a starter |
 | `flisk projects` | `info` | Show project info and config status |
 | `flisk import [dir]` | | Import the services in a directory's root `docker-compose.yml` |
@@ -96,6 +104,7 @@ flisk version                 # aliases: flisk v, flisk -v, flisk --version
 | `flisk up [stack-name \| git-url]` | `deploy` | Start services; a git URL is cloned into `./<repo>` first |
 | `flisk down` | | Stop services |
 | `flisk status` | | Show stack and service state |
+| `flisk wait [services...]` | | Wait for services to become healthy |
 | `flisk logs` | | Print recent logs from the running stack |
 | `flisk run <service> -- <command>` | | Run a one-off command with the service environment (native runs use project `.env`, not `up --env-file`) |
 | `flisk restart [resource]` | | Restart one Flisk-generated Compose container without rebuilding its image, or fall back to `tilt trigger` for local-process resources and imported Tiltfiles; `--rebuild` rebuilds. In a local-process project the running `flisk up` restarts the process, or every service when the name is omitted |
@@ -118,6 +127,27 @@ flisk version                 # aliases: flisk v, flisk -v, flisk --version
 | `flisk maintainers check [file]` | | Check `MAINTAINERS.md` |
 
 ## 🌍 Project
+
+### `flisk demo`
+
+Clone a starter, install its dependencies, start it and open the frontend in your browser. The default directory is `~/.flisk/flisk-demo`. When Docker is unavailable, the small demo runs as local processes.
+
+```bash
+flisk demo --dir ./flisk-demo           # clone the demo into ./flisk-demo
+```
+
+| Flag | Effect |
+| --- | --- |
+| `--dir <path>` | Clone to this directory |
+| `--project <path>` | Deprecated alias for `--dir <path>` |
+| `--template <name>` | Choose a starter |
+| `--keep` | Keep the cloned directory after the demo |
+| `--reset` | Remove demo folders and their host dependencies, then exit |
+| `--no-docker` | Run the demo as local processes |
+| `-y`, `--yes` | Skip confirmation prompts |
+| `--verbose` | Show error details |
+| `-h`, `--help` | Show demo help |
+| `-v`, `--version` | Print the version |
 
 ### `flisk create [name]`
 
@@ -243,7 +273,31 @@ Run `flisk repos clone` to fetch any missing repositories.
 For optional infrastructure toggles, add `--dry-run` to preview the change without
 writing `.flisk/project.json`. Add `--json` for the machine-readable plan.
 
+### `flisk export <subcommand>`
+
+Export configuration from `service.json`. Choose `render`, `wrangler` or `compose` and use `--dry-run` to print the result without writing it. Run `flisk export --help` for format-specific options.
+
 ## 📦 Resources
+
+### `flisk tool`
+
+Use `flisk tool --help` (`-h`) to see the subcommands or `flisk tool add --help` and `flisk tool list --help` for subcommand help.
+
+#### `flisk tool list`
+
+List the tool catalogue. Use `--json` for one JSON envelope or `-h` / `--help` for help.
+
+#### `flisk tool add [tool-and-name...]`
+
+Add a tool by catalogue name, followed by an optional resource name. For example, `flisk tool add fastapi orders-api --stack shop --dry-run` previews adding FastAPI to the `shop` stack.
+
+| Flag | Effect |
+| --- | --- |
+| `-y`, `--yes` | Skip prompts and use defaults |
+| `-s`, `--stack <stack>` | Assign the resource to this stack |
+| `--dry-run` | Preview without writing files or reserving a port |
+| `--json` | Print one JSON envelope and imply `--yes` |
+| `-h`, `--help` | Show subcommand help |
 
 ### `flisk resource [name]`
 
@@ -406,7 +460,6 @@ Outside a project folder and without `--project`, `flisk down` stops the Flisk p
 | Flag | Effect |
 | --- | --- |
 | `--stacks` | Stack information (the default) |
-| `--resources` | All discovered resources |
 | `--tilt` | Tilt resource status |
 | `--unhealthy` | Only failing or pending services (says so when all are healthy) |
 | `--strict` | Exit 1 when any service is failing or pending, or nothing is running; output is unchanged |
@@ -414,6 +467,21 @@ Outside a project folder and without `--project`, `flisk down` stops the Flisk p
 | `--json` | Versioned JSON report |
 
 `flisk status` exits 0 whatever the services' state. For a script, a CI step or an agent that tests `$?`, add `--strict`: it exits 1 and writes one line on stderr naming the services that are not ready, or saying nothing is running. It works with `--json` and `--unhealthy`.
+
+### `flisk wait [services...]`
+
+Wait for services that are starting to become healthy. Omit service names to wait for every service in the project. Use it after starting the stack, for example `flisk wait orders-api orders-web --timeout 60`.
+
+| Flag | Effect |
+| --- | --- |
+| `--timeout <seconds>` | Maximum wait time in seconds (default 1800) |
+| `--json` | Print one JSON envelope with each service's state |
+| `--project <path>` | Use the Flisk project in this folder |
+| `-h`, `--help` | Show help |
+
+### `flisk open [resource]`
+
+Open the first ready frontend or the one you name. Use `--print` to print its URL or `--json` for one JSON envelope. Both options skip launching the browser.
 
 ### `flisk logs`
 
@@ -489,6 +557,8 @@ flisk restart               # local-process project: restart every service
 | `--json-legacy` | Old JSON array (deprecated) |
 
 ## ⚙️ Configuration
+
+### `flisk config <subcommand>`
 
 ```bash
 flisk config regenerate --dry-run      # preview changes to the 4 master files
@@ -587,7 +657,7 @@ flisk os --scan-root ~/code           # also look for Flisk projects under ~/cod
 
 | Flag | Effect |
 | --- | --- |
-| `--project <dir>` | Open this Flisk project (default: the project around the current folder; outside one, FliskOS lists the projects it finds) |
+| `--project <path>` | Use the Flisk project in this folder (default: the current project; outside one, FliskOS lists the projects it finds) |
 | `--port <port>` | Port FliskOS listens on (default: a free one) |
 | `--no-open` | Start the server without opening a window or browser (needs the `fliskos` command; the app always opens a window); FliskOS then stops when its stdin closes |
 | `--scan-root <dir>` | Also look for Flisk projects under this folder; repeat it for more |
@@ -603,6 +673,10 @@ Runs a Model Context Protocol server over stdio for coding agents. See [agent ho
 | --- | --- |
 | `--read-only` | Expose only tools that do not change project state. Also available as `FLISK_MCP_READ_ONLY=1` |
 | `--tools <names>` | Expose only the named comma-separated tools. Also available as `FLISK_MCP_TOOLS` |
+
+### `flisk mcp check <url|resource>`
+
+Check whether a local resource or a remote URL speaks MCP. Run `flisk mcp check --help` for protocol-check options.
 
 ### `flisk connect <host>`
 

@@ -17,7 +17,7 @@ describe("unsetEnvReferences", () => {
     const refs = unsetEnvReferences(project.root, undefined, {});
     expect(refs).toHaveLength(1);
     expect(refs[0]).toMatchObject({ service: "api", envKey: "APP_KEY", variable: "APP_KEY" });
-    expect(refs[0]?.file).toBe(join("services", "app", "api", "service.json"));
+    expect(refs[0]?.file).toBe("services/app/api/service.json");
   });
 
   it("does not flag a reference that carries a default", () => {
@@ -115,7 +115,7 @@ describe("unsetEnvWarning", () => {
     writeFileSync(join(project.root, ".env"), "OTHER=secret-value\n");
     const refs = unsetEnvReferences(project.root, undefined, { ANOTHER: "secret-2" });
     const warning = unsetEnvWarning(refs[0] as NonNullable<(typeof refs)[0]>);
-    expect(warning).toContain(join("services", "app", "api", "service.json"));
+    expect(warning).toContain("services/app/api/service.json");
     expect(warning).toContain("api");
     expect(warning).toContain("APP_KEY");
     expect(warning).toContain("${APP_KEY}");

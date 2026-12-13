@@ -1,6 +1,7 @@
-export { checkCircularDependencies, checkDependsOnShape, } from "./service-config-checks/dependencies.js";
+export { checkCircularDependencies, checkDependsOnShape, checkUnknownDependsOn, } from "./service-config-checks/dependencies.js";
 export { checkCustomDockerfiles } from "./service-config-checks/dockerfiles.js";
 export { type UnsetEnvReference, unsetEnvReferences, unsetEnvWarning, } from "./service-config-checks/env-refs.js";
+export { checkUnknownFeatures } from "./service-config-checks/features.js";
 export { checkServiceFields } from "./service-config-checks/fields.js";
 export { enforceServiceConfigGate } from "./service-config-checks/gate.js";
 export { checkGpuRuntime, checkModelRunner, dockerModelRunnerState, type ModelRunnerState, warnModelRunner, } from "./service-config-checks/model-runner.js";

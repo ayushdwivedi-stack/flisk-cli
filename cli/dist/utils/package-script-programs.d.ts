@@ -24,6 +24,10 @@ export declare function commandPrograms(command: string): string[];
 export declare function scriptOfCommand(command: string): string | null;
 /** Reads `scripts.<name>` from the service's own package.json, or null when absent or unreadable. */
 export declare function readPackageScript(cwd: string, script: string, readFile?: (path: string) => string): string | null;
+/** True when a package script can start `program` from an installed dependency (#474). */
+export declare function hasLocalBin(cwd: string, program: string, exists: (path: string) => boolean): boolean;
+/** The install command to suggest when the service declares dependencies and none are installed. */
+export declare function pendingInstall(cwd: string, command: string, exists: (path: string) => boolean, readFile?: (path: string) => string): string | null;
 /** A program a service needs, tagged with the script it came from when it was followed one level. */
 export interface ServiceProgram {
     program: string;

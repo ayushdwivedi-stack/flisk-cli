@@ -6,6 +6,12 @@ export {
   expectBackendScaffold,
   expectServiceGitignore,
 } from "./backend-language-scaffold.js";
+export {
+  BUILD_CONTEXT_COMPOSE,
+  BUILD_CONTEXT_SERVICE_MANIFESTS,
+  buildContextPlan,
+  writeBuildContextServiceManifests,
+} from "./build-context-compose.js";
 export { cleanEnv } from "./clean-env.js";
 export { runCompletionCommand } from "./completion.js";
 export {

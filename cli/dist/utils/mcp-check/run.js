@@ -3,6 +3,34 @@
 import { asArray, asObject, buildPromptArguments, buildSampleArguments, iconUrlFor, isPng, PROTOCOL_VERSION, } from "./protocol.js";
 import { McpProbe } from "./transport.js";
 const MAX_DETAIL = 400;
+/** Per-request limit when `timeoutMs` is not given. A server that hangs fails the check after this long (#888). */
+export const DEFAULT_MCP_CHECK_TIMEOUT_MS = 10_000;
+const SECRET_QUERY_NAME = /token|secret|pass(?:word|wd)?|api[_-]?key|^key$|auth|credential|signature|^sig$|session/i;
+function reportRedaction(url) {
+    const display = new URL(url);
+    const secrets = new Set([display.password]);
+    display.username = "";
+    display.password = "";
+    display.hash = "";
+    for (const [key, value] of [...display.searchParams]) {
+        if (!SECRET_QUERY_NAME.test(key))
+            continue;
+        secrets.add(value);
+        display.searchParams.set(key, "***");
+    }
+    const displayUrl = display.toString();
+    return {
+        displayUrl,
+        redact(text) {
+            let safe = text.replaceAll(url, displayUrl);
+            for (const secret of secrets) {
+                if (secret)
+                    safe = safe.replaceAll(secret, "***").replaceAll(encodeURIComponent(secret), "***");
+            }
+            return safe;
+        },
+    };
+}
 function clip(text) {
     const flat = text.replace(/\s+/g, " ").trim();
     return flat.length > MAX_DETAIL ? `${flat.slice(0, MAX_DETAIL - 1)}…` : flat;
@@ -15,15 +43,16 @@ function statusText(response) {
 export async function runMcpCheck(url, options = {}) {
     const probe = new McpProbe(url, {
         userAgent: options.userAgent ?? "flisk-mcp-check (+https://flisk.sh)",
-        timeoutMs: options.timeoutMs ?? 30_000,
+        timeoutMs: options.timeoutMs ?? DEFAULT_MCP_CHECK_TIMEOUT_MS,
         retryDelayMs: options.retryDelayMs ?? 1_000,
     });
     return runChecks(probe, url, options);
 }
 export async function runChecks(probe, url, options = {}) {
     const checks = [];
+    const { displayUrl, redact } = reportRedaction(url);
     const add = (check, didPass, detail) => {
-        checks.push({ check, didPass, detail: clip(detail) });
+        checks.push({ check: redact(check), didPass, detail: clip(redact(detail)) });
     };
     const skip = (check, detail) => {
         checks.push({ check, didPass: true, isSkipped: true, detail });
@@ -45,7 +74,7 @@ export async function runChecks(probe, url, options = {}) {
         "tools" in capabilities, `${statusText(init)}, server ${typeof serverName === "string" ? serverName : "(none)"}, capabilities [${Object.keys(capabilities).join(", ")}]`);
     if (init.status === 0) {
         // Nothing answers at this address, so every other request would only repeat the same network error.
-        return finish(url, iconUrl, null, checks);
+        return finish(displayUrl, iconUrl, null, checks);
     }
     await probe.notify("notifications/initialized");
     // 2. tools/list, and a read-only annotation on every tool.
@@ -56,7 +85,10 @@ export async function runChecks(probe, url, options = {}) {
     add("tools/list", toolsList.status === 200 && Array.isArray(toolsValue), `${statusText(toolsList)}, tools [${toolNames.join(", ")}]`);
     for (const [index, tool] of tools.entries()) {
         const readOnly = asObject(tool.annotations).readOnlyHint;
-        add(`readOnlyHint ${toolNames[index]}`, readOnly === true, `readOnlyHint=${String(readOnly)}`);
+        const detail = readOnly === undefined
+            ? "Flisk read-only policy: annotations.readOnlyHint is missing. MCP makes it optional. Set it to true only for tools that do not modify anything. Tools that write cannot pass this check."
+            : `readOnlyHint=${String(readOnly)}`;
+        add(`readOnlyHint ${toolNames[index]}`, readOnly === true, detail);
     }
     // 3. one tools/call per tool, only when asked.
     if (!options.call) {
@@ -106,13 +138,13 @@ export async function runChecks(probe, url, options = {}) {
     const get = await probe.http(url, { method: "GET", accept: null });
     add("GET is refused (HTTP 405)", get.status === 405, statusText(get));
     const jsonOnly = await probe.rpc("tools/list", undefined, { accept: "application/json" });
-    add("a JSON-only Accept header is served (not 406)", jsonOnly.status !== 406 && jsonOnly.status !== 0, statusText(jsonOnly));
+    add("a JSON-only Accept header is served (not 406)", jsonOnly.status >= 200 && jsonOnly.status < 300, statusText(jsonOnly));
     // 6. the icon a directory listing shows.
     if (iconUrl) {
         const icon = await probe.http(iconUrl, { method: "GET", accept: null });
         add("icon-512.png is a PNG", icon.status === 200 && isPng(icon.body), `${iconUrl}: ${statusText(icon)}, ${icon.contentType || "no content-type"}${icon.status === 200 && !isPng(icon.body) ? ", not PNG bytes" : ""}`);
     }
-    return finish(url, iconUrl, typeof serverName === "string" ? serverName : null, checks);
+    return finish(displayUrl, iconUrl, typeof serverName === "string" ? redact(serverName) : null, checks);
 }
 function finish(url, iconUrl, serverName, checks) {
     const failures = checks.filter((check) => !check.didPass).length;

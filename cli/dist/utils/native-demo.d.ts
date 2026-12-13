@@ -45,8 +45,11 @@ export declare function isNativeDemoFolder(dir: string): boolean;
 export declare function canWriteNativeDemo(dir: string): boolean;
 /** Writes the app and its service.json files. A rerun rewrites them, so the ports follow what is free now. */
 export declare function writeNativeDemo(dir: string, ports: DemoPorts, readTemplate?: (name: string) => string): void;
-/** The website URL of a demo that is still running in `dir`, or null. */
-export declare function runningNativeDemoUrl(dir: string): string | null;
+/** The result URLs of a demo still running in `dir`, or null when the website is unavailable. */
+export declare function runningNativeDemoUrls(dir: string): {
+    web: string;
+    api?: string;
+} | null;
 /**
  * Starts `flisk up --json` in the demo folder as a detached process whose output goes to `logPath`, and resolves with the
  * envelope it prints once both services answer. The process supervises the services after this command exits, until

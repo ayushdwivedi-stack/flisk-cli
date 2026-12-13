@@ -93,6 +93,8 @@ export interface NativeLogLine {
     text: string;
     run: string | null;
 }
+/** The run ids each given service recorded (rotated logs included), numeric order oldest first; no log means []. */
+export declare function nativeRunIdsByService(projectRoot: string, services: readonly string[]): Map<string, string[]>;
 /**
  * The last `tail` lines the given services wrote, oldest first, merged across services by time. `sinceMs` drops lines older
  * than that many milliseconds. `run` selects one run per service (`current`, `previous` or an id); without it every run is
@@ -104,6 +106,7 @@ export declare function readNativeLogLines(projectRoot: string, services: readon
     sinceMs?: number;
     now?: number;
     run?: string;
+    runStartedAt?: number;
 }): NativeLogLine[];
 /** `name | ` in the service's color, padded so the output of several services lines up. */
 export declare function formatPrefix(name: string, index: number, width: number): string;

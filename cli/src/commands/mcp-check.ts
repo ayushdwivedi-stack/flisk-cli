@@ -6,6 +6,7 @@ import { createDiscoveryContext } from "../utils/discovery-context.js";
 import { errorFactories, FliskError, runCommand } from "../utils/errors.js";
 import { getHostPortPlan } from "../utils/host-port-config.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
+import { DEFAULT_MCP_CHECK_TIMEOUT_MS } from "../utils/mcp-check/run.js";
 import { type McpCheckReport, runMcpCheck } from "../utils/mcp-check.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { findProjectRoot, getPackageVersion } from "../utils/paths.js";
@@ -16,6 +17,23 @@ interface McpCheckCommandOptions {
   call?: boolean;
   icon?: boolean;
   json?: boolean;
+  timeout?: string | number;
+}
+
+const MAX_TIMEOUT_SECONDS = 600;
+
+/** `--timeout` as milliseconds. A value that is not a whole number of seconds from 1 to 600 is a usage error. */
+export function parseMcpCheckTimeoutMs(value: unknown): number {
+  if (value === undefined) return DEFAULT_MCP_CHECK_TIMEOUT_MS;
+  const seconds = typeof value === "number" ? value : Number(String(value).trim() || Number.NaN);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > MAX_TIMEOUT_SECONDS) {
+    throw new FliskError(
+      `--timeout must be a whole number of seconds from 1 to ${MAX_TIMEOUT_SECONDS}`,
+      ["Pass the limit for each request in seconds, for example --timeout 5"],
+      2,
+    );
+  }
+  return seconds * 1000;
 }
 
 export interface McpCheckTarget {
@@ -40,7 +58,7 @@ function parseTargetUrl(target: string): string {
     parsed = new URL(target);
   } catch {
     throw new FliskError(
-      `"${target}" is not a valid URL`,
+      "The MCP endpoint is not a valid URL",
       ["Pass the full endpoint, such as https://mcp.example.com/mcp, or a resource name"],
       2,
     );
@@ -69,6 +87,14 @@ async function resolveResourceUrl(name: string): Promise<string> {
   const { resources } = createDiscoveryContext();
   const resource = resources.find((candidate) => candidate.name === name);
   if (!resource) {
+    // A host or host/path written without its scheme: a dotted hostname, optionally followed by a path.
+    // Resource names are kebab-case, so a dot or slash never belongs to one; a trailing-dot typo does not match.
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(name)) {
+      throw new FliskError(`"${name}" is not a resource name or a URL`, [
+        `Include the scheme, for example https://${name}${name.includes("/") ? "" : "/mcp"}`,
+        "Pass the full endpoint of the MCP server, or a resource name from `flisk resources`",
+      ]);
+    }
     const validNames = resources.map((candidate) => candidate.name);
     throw new FliskError(`No resource named "${name}"`, [
       ...(validNames.length > 0
@@ -76,6 +102,14 @@ async function resolveResourceUrl(name: string): Promise<string> {
         : ["This project has no resources yet"]),
       "Run `flisk resources` to list all resources",
     ]);
+  }
+  const type = resource.config?.appType ?? resource.type;
+  if (type !== "mcp" && type !== "agent") {
+    throw new FliskError(
+      `Resource "${name}" is of type "${type ?? "unknown"}", not an MCP server`,
+      ["Pass an MCP or agent resource name, or use the server's full URL"],
+      2,
+    );
   }
   let ingressHttp: number | undefined;
   try {
@@ -145,18 +179,32 @@ export function createMcpCheckCommand(): Command {
       false,
     )
     .option("--no-icon", "Skip the icon-512.png check")
+    .option(
+      "--timeout <seconds>",
+      `Limit for each request; a request that reaches it is not retried and ends the check (default: ${DEFAULT_MCP_CHECK_TIMEOUT_MS / 1000})`,
+    )
     .option("--json", "Print the report as a JSON envelope", false)
     .showHelpAfterError(
       "\nPass an https URL of the MCP endpoint, or a resource name from `flisk resources`.",
     )
     .action(async (targetArg: string, options: McpCheckCommandOptions) => {
       const run = async (): Promise<{ report: McpCheckReport; target: McpCheckTarget }> => {
+        const timeoutMs = parseMcpCheckTimeoutMs(options.timeout);
         const target = await resolveMcpCheckTarget(targetArg);
         const report = await runMcpCheck(target.url, {
+          timeoutMs,
           call: options.call === true,
           icon: options.icon !== false,
           userAgent: `flisk-mcp-check/${getPackageVersion()} (+https://flisk.sh)`,
         });
+        const initialize = report.checks[0];
+        if (
+          target.resource &&
+          initialize &&
+          /^no answer: .*\b(?:ECONNREFUSED|ConnectionRefused)\b/.test(initialize.detail)
+        ) {
+          initialize.detail = `Could not reach ${report.url} (connection refused). Is the stack running? Start it with: flisk up`;
+        }
         return { report, target };
       };
       if (options.json) {

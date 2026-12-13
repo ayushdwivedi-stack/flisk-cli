@@ -64,3 +64,42 @@ test("exits 1 when the build adds a new, still ignored dist file", () => {
     assert.match(result.stderr, /git add -f cli\/dist/);
   });
 });
+
+test("exits 1 when command-specs.generated.ts is stale and prints a single one-line fix command (#466)", () => {
+  withRepo((root) => {
+    const specsDir = join(root, "cli", "src", "commands");
+    mkdirSync(specsDir, { recursive: true });
+    const specsFile = join(specsDir, "command-specs.generated.ts");
+    writeFileSync(specsFile, "export const COMMAND_SPECS = [];\n");
+    execFileSync("git", ["add", specsFile], { cwd: root, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "add specs"], { cwd: root, stdio: "pipe" });
+
+    writeFileSync(specsFile, "export const COMMAND_SPECS = [{ name: 'new' }];\n");
+    const result = check(root);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /cli\/src\/commands\/command-specs\.generated\.ts/);
+    assert.match(
+      result.stderr,
+      /npm --prefix cli run build && git add -f cli\/dist cli\/src\/commands\/command-specs\.generated\.ts && git commit -s -m "Rebuild cli\/dist" && git push/,
+    );
+  });
+});
+
+test(".gitattributes marks cli/dist/** and command-specs.generated.ts as linguist-generated (#466)", () => {
+  const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+  const out = execFileSync(
+    "git",
+    [
+      "check-attr",
+      "linguist-generated",
+      "--",
+      "cli/dist/cli.js",
+      "cli/dist/commands/config.d.ts",
+      "cli/src/commands/command-specs.generated.ts",
+    ],
+    { cwd: repoRoot, encoding: "utf8" },
+  );
+  assert.match(out, /cli\/dist\/cli\.js: linguist-generated: true/);
+  assert.match(out, /cli\/dist\/commands\/config\.d\.ts: linguist-generated: true/);
+  assert.match(out, /cli\/src\/commands\/command-specs\.generated\.ts: linguist-generated: true/);
+});

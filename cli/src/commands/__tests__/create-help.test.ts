@@ -9,4 +9,6 @@ it("shows examples in create help", () => {
   createCommand.outputHelp();
   expect(help).toContain("Examples:");
   expect(help).toContain("flisk create my-app --yes --start");
+  expect(help).toMatch(/--runtime <runtime>\s+Local processes \(default: local\)/);
+  expect(help).toMatch(/or Docker and Tilt\s+\(docker\)/);
 });

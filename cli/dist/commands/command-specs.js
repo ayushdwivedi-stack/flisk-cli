@@ -16,7 +16,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Command } from "commander";
-import { createRootProgram } from "../program-root.js";
+import { createRootProgram, standardizeCommandHelp } from "../program-root.js";
 import { addResourceListHint, attachNoPositionalHint, NO_POSITIONAL_HINTS, routeUsageErrorsToJson, } from "../utils/command-helpers.js";
 import { showErrorAndExit } from "../utils/errors.js";
 import { showCommandHeader } from "../utils/formatting.js";
@@ -150,5 +150,6 @@ export function createSpecProgram(specs, run) {
     for (const spec of specs) {
         program.addCommand(buildCommand(spec, run));
     }
+    standardizeCommandHelp(program);
     return program;
 }

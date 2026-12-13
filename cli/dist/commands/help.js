@@ -14,7 +14,7 @@ export const COMMAND_GROUPS = [
             {
                 name: "demo",
                 desc: "Clone, boot and open a small app",
-                alias: "--no-docker, --project <dir>",
+                alias: "--no-docker, --dir <path>",
             },
             {
                 name: "create",
@@ -49,7 +49,7 @@ export const COMMAND_GROUPS = [
             },
             {
                 name: "export",
-                desc: "Write render.yaml, wrangler.toml or docker-compose.yml from service.json (runs flisk-export; never deploys)",
+                desc: "Write render.yaml, wrangler.toml, docker-compose.yml or Sevalla Terraform from service.json (runs flisk-export; never deploys)",
                 alias: "wrangler --resource <name> --dry-run",
             },
         ],
@@ -164,8 +164,8 @@ export const COMMAND_GROUPS = [
             },
             { name: "completion", desc: "Generate shell completions", alias: "--install --shell zsh" },
             { name: "upgrade, update", desc: "Self-update to latest version", alias: "--force --all" },
-            { name: "version, -v", desc: "Display version number", alias: "" },
-            { name: "help", desc: "Show help", alias: "[command]" },
+            { name: "version, -v", desc: "Show the version number", alias: "" },
+            { name: "help", desc: "Show help for a command", alias: "[command]" },
         ],
     },
 ];
@@ -194,20 +194,21 @@ export function showDemoHelp() {
     console.log(chalk.gray("  The CLI is installed globally if it is not on your PATH yet.\n"));
     console.log(chalk.gray("  Modes: a Docker/Tilt stack by default; without Docker (or with"));
     console.log(chalk.gray("  --no-docker) the small two-service demo runs as local processes.\n"));
-    console.log(chalk.gray("  Writes ~/.flisk/flisk-demo by default, or the --project <dir> folder instead.\n"));
+    console.log(chalk.gray("  Writes ~/.flisk/flisk-demo by default, or the --dir <path> folder instead.\n"));
     console.log(chalk.gray("  Delete that folder to remove the demo: rm -rf ~/.flisk/flisk-demo\n"));
     console.log(chalk.gray("  Usage: flisk demo [options]\n"));
     console.log(chalk.bold.yellow("  Options:"));
     printOptions([
-        ["--project <dir>", "Clone the demo into this directory"],
+        ["--dir <path>", "Clone the demo into this directory"],
+        ["--project <path>", "Deprecated alias for --dir <path>"],
         ["--template <name>", "Name the starter to run (same as flisk <name>)"],
         ["--keep", "Keep the cloned directory after the demo"],
         ["--reset", "Remove demo folders and their host dependencies, then exit"],
         ["--no-docker", "Run the demo as local processes"],
         ["-y, --yes", "Skip confirmation prompts"],
         ["--verbose", "Show the error details that commands hide"],
-        ["-h, --help", "Show this help"],
-        ["-v, --version", "Display version number"],
+        ["-h, --help", "Show help"],
+        ["-v, --version", "Show the version number"],
     ]);
     console.log();
     console.log(chalk.gray(`  For every command: ${chalk.cyan("flisk --help")}`));
@@ -221,8 +222,11 @@ export function showHelp() {
     console.log(chalk.gray("  Usage: flisk [command] [options]\n"));
     console.log(chalk.bold.yellow("  Global Options:"));
     printOptions([
-        ["-v, --version", "Display version number"],
+        ["-v, --version", "Show the version number"],
         ["--verbose", "Show the error details that commands hide"],
+        ["--template <name>", "Create a project from a starter template"],
+        ["--dir <path>", "Directory to create the demo or template in (default: the template name)"],
+        ["--reset", "Remove demo folders and their host dependencies, then exit"],
         ["-h, --help", "Show help"],
     ]);
     console.log();
@@ -234,14 +238,15 @@ export function showHelp() {
         }
         console.log();
     }
+    console.log(chalk.gray(`  Demo flags, including --reset: ${chalk.cyan("flisk demo --help")}\n`));
     console.log(chalk.bold.yellow("  Quick start:"));
     console.log(chalk.gray(`  ${"─".repeat(50)}`));
     console.log(chalk.white(`
-  ${chalk.cyan("0.")} Or pick a stack:            ${chalk.green("flisk create")}
   ${chalk.cyan("1.")} Initialize project:        ${chalk.green("flisk project")}
   ${chalk.cyan("2.")} Create a resource:         ${chalk.green("flisk resource my-api --type backend")}
-  ${chalk.cyan("3.")} Assign to stack:           ${chalk.green("flisk stack my-stack")}
+  ${chalk.cyan("3.")} Assign to stack:           ${chalk.green("flisk stack my-stack --resources api web")}
   ${chalk.cyan("4.")} Start development:         ${chalk.green("flisk up my-stack")}
+  Or pick a stack:              ${chalk.green("flisk create")}
   `));
     console.log(chalk.bold.yellow("  Examples:"));
     console.log(chalk.gray(`  ${"─".repeat(50)}`));
@@ -259,6 +264,7 @@ export function showHelp() {
   `));
     console.log(chalk.gray(`  ${"═".repeat(50)}`));
     console.log(chalk.gray(`  For more help: ${chalk.cyan("flisk help [command]")}`));
+    console.log(chalk.gray("  Group commands without a subcommand print usage to stderr and exit 2; --help prints to stdout and exits 0."));
     console.log(chalk.gray(`  GitHub: ${chalk.cyan("https://github.com/flisk-sh/flisk-cli")}`));
     console.log();
 }

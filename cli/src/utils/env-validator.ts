@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeTextFileAtomic } from "./atomic-write.js";
 import {
@@ -346,6 +346,8 @@ export function completeEnvFile(projectRoot: string, options?: EnvKeyOptions): s
     updated += separator + addedLines.join("\n");
   }
 
+  // The atomic writer preserves this mode on its temporary file before writing generated values.
+  chmodSync(envPath, 0o600);
   writeTextFileAtomic(envPath, updated);
   return toComplete.map((v) => v.name);
 }

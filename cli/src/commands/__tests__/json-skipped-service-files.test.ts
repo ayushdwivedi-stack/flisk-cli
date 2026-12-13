@@ -25,21 +25,21 @@ function json(args: string[], cwd: string) {
 }
 
 describe.each([
-  ["resources", ["resources", "--json"]],
-  ["stacks", ["stacks", "--json"]],
-  ["status", ["status", "--json"]],
-])("flisk %s --json with an invalid service.json", (_name, args) => {
-  it("lists the skipped file with its reason in data.skipped and keeps exit code 0", () => {
+  { name: "resources", args: ["resources", "--json"], partialExitCode: 1 },
+  { name: "stacks", args: ["stacks", "--json"], partialExitCode: 0 },
+  { name: "status", args: ["status", "--json"], partialExitCode: 1 },
+])("flisk $name --json with an invalid service.json", ({ args, partialExitCode }) => {
+  it("lists the skipped manifest with its reason and reports the partial-result exit code", () => {
     const { status, stderr, envelope } = json(args, project(true));
 
-    expect(status).toBe(0);
+    expect(status).toBe(partialExitCode);
     expect(envelope.errors).toEqual([]);
     expect(envelope.data.skipped).toEqual([
       { file: BROKEN, reason: expect.stringMatching(/^invalid JSON/) },
     ]);
     // The human warning stays on stderr, as before.
     expect(stderr).toContain(`skipped `);
-    expect(stderr).toContain(BROKEN);
+    expect(stderr.replaceAll("\\", "/")).toContain(BROKEN);
   });
 
   it("leaves data.skipped out when every service.json is valid", () => {

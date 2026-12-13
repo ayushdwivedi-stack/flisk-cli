@@ -1,9 +1,10 @@
 import { CONTAINER_RUNTIME_CHECK } from "./constants.js";
+import { skippedCheck } from "./doctor-check-result.js";
 import { timeDoctorCheck } from "./doctor-report.js";
 /** Failures are shown before passing statuses, with a 5432 conflict first. */
 export function orderDoctorResults(results) {
-    const failures = results.filter((result) => !result.didPass && !result.isSkipped && !result.isWarning);
-    const remaining = results.filter((result) => result.didPass || result.isSkipped || result.isWarning);
+    const failures = results.filter((result) => result.didPass === false && !result.isSkipped && !result.isWarning);
+    const remaining = results.filter((result) => result.didPass === true || Boolean(result.isSkipped) || Boolean(result.isWarning));
     failures.sort((left, right) => {
         const rank = (result) => {
             if (result.name === "Host Ports" && /\b5432\b/.test(result.message))
@@ -110,12 +111,7 @@ function skippedContainerCheck(check) {
             checkName = "Container check";
         }
     }
-    return {
-        name: checkName,
-        didPass: true,
-        isSkipped: true,
-        message: `Docker not running - skipped ${checkName} check`,
-    };
+    return skippedCheck(checkName, `Docker not running - skipped ${checkName} check`);
 }
 function recordSettled(settled, indices, slots) {
     settled.forEach((result, position) => {
@@ -148,10 +144,10 @@ export async function runChecks(checks, options = {}) {
             }
             const result = await runOne(check);
             results.push(result);
-            if (result.name === CONTAINER_RUNTIME_CHECK && !result.didPass) {
+            if (result.name === CONTAINER_RUNTIME_CHECK && result.didPass === false) {
                 containerRuntimeFailed = true;
             }
-            if (!result.didPass && !result.isSkipped && !result.isWarning)
+            if (result.didPass === false && !result.isSkipped && !result.isWarning)
                 break;
         }
         return results;
@@ -172,7 +168,7 @@ export async function runChecks(checks, options = {}) {
     const runtimeFailed = runtimeFailedAtStart ||
         (runtimeIndex !== undefined &&
             slots[runtimeIndex]?.status === "fulfilled" &&
-            !slots[runtimeIndex].value.didPass);
+            slots[runtimeIndex].value.didPass === false);
     const runnableDependent = dependent.filter((index) => !runtimeFailedAtStart &&
         (runtimeIndex === undefined || index < runtimeIndex || !runtimeFailed));
     recordSettled(await Promise.allSettled(runnableDependent.map((index) => runOne(checks[index]))), runnableDependent, slots);
@@ -192,7 +188,7 @@ export function formatDoctorSummary(results) {
     let skipped = 0;
     let warned = 0;
     for (const result of results) {
-        if (result.isSkipped) {
+        if (result.isSkipped || result.didPass === null) {
             skipped++;
         }
         else if (result.isWarning) {

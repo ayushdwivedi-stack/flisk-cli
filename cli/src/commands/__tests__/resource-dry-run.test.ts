@@ -26,6 +26,11 @@ function snapshot(root: string, prefix = ""): Record<string, string> {
   return result;
 }
 
+/** A preview reports `would-create` where the real run reports `created`; every other field must match. */
+function appliedResource(resource: { action: string }) {
+  return resource.action === "would-create" ? { ...resource, action: "created" } : resource;
+}
+
 function runResourceCommand(root: string, args: string[], dryRun = true) {
   const result = runFlisk(
     ["resource", "sample", "--stack", "shop", "--json", ...args, ...(dryRun ? ["--dry-run"] : [])],
@@ -79,7 +84,7 @@ describe("resource scaffolding preview", () => {
       expect(runResourceCommand(root, args)).toEqual(preview);
       expect(snapshot(root)).toEqual(before);
       const applied = runResourceCommand(root, args, false);
-      expect(applied).toEqual(preview.resource);
+      expect(applied).toEqual(appliedResource(preview.resource));
       const added = Object.keys(snapshot(root)).filter(
         (path) => !(path in before) && !path.endsWith("/"),
       );
@@ -191,6 +196,27 @@ describe("resource scaffolding preview", () => {
     expect(result.stdout).not.toContain("registered successfully");
     expect(snapshot(root)).toEqual(before);
   });
+
+  it.each(["migrator", "library"])(
+    "registers an existing %s without --type and keeps its appType",
+    (appType) => {
+      const root = createTempProject({
+        files: {
+          "services/shop/sample/service.json": JSON.stringify({ appName: "sample", appType }),
+        },
+      });
+      const result = runFlisk(["resource", "sample", "--stack", "shop", "--yes"], {
+        cwd: root,
+        input: "",
+      });
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      expect(result.stderr + result.stdout).not.toContain("pick another name");
+      const manifest = JSON.parse(
+        readFileSync(join(root, "services/shop/sample/service.json"), "utf8"),
+      );
+      expect(manifest.appType).toBe(appType);
+    },
+  );
 
   it.each(["backend", "sdk"])(
     "previews registration of an existing %s without overwriting its manifest",
@@ -425,7 +451,7 @@ describe("resource scaffolding preview", () => {
     expect(preview.resource).toMatchObject(expected);
     expect(snapshot(root)).toEqual(before);
     const applied = runResourceCommand(root, ["--path", "existing", ...args], false);
-    expect(applied).toEqual(preview.resource);
+    expect(applied).toEqual(appliedResource(preview.resource));
     expect(JSON.parse(readFileSync(join(root, "existing/service.json"), "utf8"))).toMatchObject(
       manifest,
     );
@@ -565,4 +591,47 @@ it("treats an explicit --stack default as answered when name and --type are give
     readFileSync(join(root, "services/default/api/service.json"), "utf8"),
   );
   expect(manifest.stack).toBe("default");
+});
+
+describe("resource preview of a frontend base path (#273)", () => {
+  const frontendArgs = ["--type", "frontend", "--base-path", "/shop"];
+
+  it("reports the base path and a would-create action in the JSON preview", () => {
+    const root = createTempProject();
+    const preview = runResourceCommand(root, frontendArgs);
+    expect(preview.dryRun).toBe(true);
+    expect(preview.resource.basePath).toBe("/shop");
+    expect(preview.resource.action).toBe("would-create");
+  });
+
+  it("normalizes a base path given without a leading slash", () => {
+    const root = createTempProject();
+    const preview = runResourceCommand(root, ["--type", "frontend", "--base-path", "shop"]);
+    expect(preview.resource.basePath).toBe("/shop");
+  });
+
+  it("keeps action created and reports the base path for the real run", () => {
+    const root = createTempProject();
+    const result = runResourceCommand(root, frontendArgs, false);
+    expect(result.action).toBe("created");
+    expect(result.basePath).toBe("/shop");
+  });
+
+  it("omits basePath for a frontend without --base-path and for other types", () => {
+    const root = createTempProject();
+    expect(runResourceCommand(root, ["--type", "frontend"]).resource).not.toHaveProperty(
+      "basePath",
+    );
+    expect(runResourceCommand(root, []).resource).not.toHaveProperty("basePath");
+  });
+
+  it("prints a Route line in the human preview", () => {
+    const root = createTempProject();
+    const result = runFlisk(
+      ["resource", "sample", "--stack", "shop", ...frontendArgs, "--dry-run"],
+      { cwd: root, input: "", env: { ...process.env, FLISK_LICENSE_KEY: undefined } },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/Route:\s+\/shop/);
+  });
 });

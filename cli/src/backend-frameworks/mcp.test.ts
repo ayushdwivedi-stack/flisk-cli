@@ -101,6 +101,17 @@ describe("getMcpIndexTemplate", () => {
     expect(index).toContain("enableJsonResponse: jsonOnly");
   });
 
+  it("refuses /mcp with 403 when the Host or Origin is not a local name", () => {
+    expect(index).toContain("res.statusCode = 403;");
+    expect(index).toContain("function isAllowedHost(host: string | undefined)");
+    expect(index).toContain("function isAllowedOrigin(origin: string)");
+    expect(index).toContain("['localhost', '127.0.0.1', '[::1]', 'docs-mcp'].includes(hostname)");
+    expect(index).toContain("hostname.endsWith('.localhost')");
+    expect(index.indexOf("res.statusCode = 403;")).toBeLessThan(
+      index.indexOf("if (req.method !== 'POST')"),
+    );
+  });
+
   it("answers non-POST MCP requests with 405 and unknown paths with 404", () => {
     expect(index).toContain("if (req.method !== 'POST')");
     expect(index).toContain("res.statusCode = 405;");

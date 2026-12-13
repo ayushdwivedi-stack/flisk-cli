@@ -62,6 +62,16 @@ test("a change to one source file selects the tests that import it plus every CL
   assert.deepEqual(files, ["src/commands/__tests__/restart-help.test.ts", "src/commands/__tests__/up-bin.test.ts"]);
 });
 
+test("a dist-only change leaves related.txt empty and runs only CLI-spawning tests (#466)", () => {
+  const { run, mode, related, files } = queueEntry((d) => {
+    write(d, "cli/dist/utils/which.js", "rebuilt\n");
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(mode, "mode=selected");
+  assert.deepEqual(related, []);
+  assert.deepEqual(files, ["src/commands/__tests__/restart-help.test.ts", "src/commands/__tests__/up-bin.test.ts"]);
+});
+
 test("a changed test file is selected too", () => {
   const { mode, related } = queueEntry((d) => write(d, "cli/src/utils/__tests__/which.test.ts", "changed\n"));
   assert.equal(mode, "mode=selected");
@@ -154,4 +164,16 @@ test("a commit with no parent to diff against runs the full suite", () => {
     env: { ...process.env, GITHUB_OUTPUT: out, EVENT: "merge_group" },
   });
   assert.equal(readFileSync(out, "utf8").trim(), "mode=full");
+});
+
+test("a change to the CLI README runs only the test files that name it, not the full suite", () => {
+  const { run, mode, related, files } = queueEntry(
+    (d) => write(d, "cli/README.md", "changed\n"),
+    { EVENT: "pull_request" },
+    (d) => write(d, "cli/src/utils/__tests__/readme.test.ts", "readFileSync('cli/README.md');\n"),
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(mode, "mode=selected");
+  assert.deepEqual(related, []);
+  assert.deepEqual(files, ["src/utils/__tests__/readme.test.ts"]);
 });

@@ -9,6 +9,10 @@ export const LOG_SEQ_SUB_MILLISECOND = 1_000;
 export function isValidCursor(value) {
     return /^\d+$/.test(value) && Number.isSafeInteger(Number(value));
 }
+/** True when `value` is an all-digit integer above `Number.MAX_SAFE_INTEGER`. */
+export function isOutOfRangeCursor(value) {
+    return /^\d+$/.test(value) && !Number.isSafeInteger(Number(value));
+}
 /** FNV-1a: small, deterministic, and enough to give two lines in one millisecond different positions. */
 function fingerprint(line) {
     const key = [line.time, line.resource, line.level, line.source, line.text].join("\u0000");

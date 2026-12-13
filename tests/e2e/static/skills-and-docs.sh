@@ -18,17 +18,17 @@ D1() {
   local bad=0 d name link
   for d in .claude/skills/*/; do
     name="$(basename "$d")"; link=".agents/skills/$name"
-    if [ ! -L "$link" ]; then echo "missing symlink: $link"; bad=1
-    elif [ ! -e "$link/SKILL.md" ]; then echo "symlink does not resolve to a skill: $link -> $(readlink "$link")"; bad=1
+    if [[ ! -L "$link" ]]; then echo "missing symlink: $link"; bad=1
+    elif [[ ! -e "$link/SKILL.md" ]]; then echo "symlink does not resolve to a skill: $link -> $(readlink "$link")"; bad=1
     else echo "ok  $link -> $(readlink "$link")"; fi
   done
   for link in .agents/skills/*; do
-    [ -L "$link" ] || continue
-    [ -e "$link" ] || { echo "dangling symlink: $link -> $(readlink "$link")"; bad=1; }
+    [[ -L "$link" ]] || continue
+    [[ -e "$link" ]] || { echo "dangling symlink: $link -> $(readlink "$link")"; bad=1; }
   done
-  [ "$bad" -eq 0 ] || die "skill symlinks are inconsistent"
-  [ -d .claude/skills/flisk-agent-ops ] || die "flisk-agent-ops skill is missing"
-  [ -d .claude/skills/flisk-e2e-author ] || die "flisk-e2e-author skill is missing"
+  [[ "$bad" -eq 0 ]] || die "skill symlinks are inconsistent"
+  [[ -d .claude/skills/flisk-agent-ops ]] || die "flisk-agent-ops skill is missing"
+  [[ -d .claude/skills/flisk-e2e-author ]] || die "flisk-e2e-author skill is missing"
 }
 
 D2() {
@@ -52,20 +52,20 @@ D2() {
   ls -l "$tmp/repo/.agents/skills"
   local name kept=0
   while IFS= read -r name; do
-    name="${name%%#*}"; name="${name//[[:space:]]/}"; [ -n "$name" ] || continue
-    [ -f "$tmp/repo/.claude/skills/$name/SKILL.md" ] || die "repo-local skill $name was deleted by the sync"
-    [ -e "$tmp/repo/.agents/skills/$name/SKILL.md" ] || die "the .agents/skills/$name link no longer resolves"
+    name="${name%%#*}"; name="${name//[[:space:]]/}"; [[ -n "$name" ]] || continue
+    [[ -f "$tmp/repo/.claude/skills/$name/SKILL.md" ]] || die "repo-local skill $name was deleted by the sync"
+    [[ -e "$tmp/repo/.agents/skills/$name/SKILL.md" ]] || die "the .agents/skills/$name link no longer resolves"
     echo "kept repo-local skill: $name"; kept=$((kept + 1))
   done <"$REPO_ROOT/.claude/skills/LOCAL"
   for name in flisk-agent-ops flisk-e2e-author; do
     grep -qx "$name" "$REPO_ROOT/.claude/skills/LOCAL" || die "$name is not listed in .claude/skills/LOCAL"
   done
-  [ "$(cat "$tmp/repo/.claude-plugin/marketplace.json")" = '{"name":"flisk","plugins":[]}' ] || die "the sync overwrote this repo's .claude-plugin/marketplace.json"
-  [ ! -e "$tmp/repo/.claude-plugin/flisk-cli" ] || die "the sync copied the flisk-skills plugin manifest into .claude-plugin"
-  [ ! -e "$tmp/repo/.claude/skills/removed-upstream" ] || die "a skill removed upstream survived in .claude/skills"
-  [ ! -L "$tmp/repo/.agents/skills/removed-upstream" ] || die "a skill removed upstream survived in .agents/skills"
+  [[ "$(cat "$tmp/repo/.claude-plugin/marketplace.json")" = '{"name":"flisk","plugins":[]}' ]] || die "the sync overwrote this repo's .claude-plugin/marketplace.json"
+  [[ ! -e "$tmp/repo/.claude-plugin/flisk-cli" ]] || die "the sync copied the flisk-skills plugin manifest into .claude-plugin"
+  [[ ! -e "$tmp/repo/.claude/skills/removed-upstream" ]] || die "a skill removed upstream survived in .claude/skills"
+  [[ ! -L "$tmp/repo/.agents/skills/removed-upstream" ]] || die "a skill removed upstream survived in .agents/skills"
   for n in kept-upstream new-upstream; do
-    [ -f "$tmp/repo/.claude/skills/$n/SKILL.md" ] && [ -e "$tmp/repo/.agents/skills/$n/SKILL.md" ] || die "upstream skill $n was not synced"
+    [[ -f "$tmp/repo/.claude/skills/$n/SKILL.md" ]] && [[ -e "$tmp/repo/.agents/skills/$n/SKILL.md" ]] || die "upstream skill $n was not synced"
   done
   rm -rf "$tmp"
 }
@@ -73,6 +73,13 @@ D2() {
 D3() {
   log "D3 link, anchor and removed-file check over README.md, docs/** and AGENTS.md"
   (cd "$REPO_ROOT" && node "$E2E_LIB/check-docs.mjs") || die "documentation check failed"
+  if git -C "$REPO_ROOT" grep -inE 'github\.com(/|%2f)flisk-sh(/|%2f)flisk([^[:alnum:]_-]|$)' -- \
+      ':(top,glob)*.md' ':(glob).github/**/*.md' ':(glob)docs/**/*.md' \
+      ':(exclude)docs/project/HISTORY.md'; then
+    die "use the current repository in contributor-facing documentation"
+  else
+    [[ "$?" -eq 1 ]] || die "could not scan documentation for old repository links"
+  fi
 }
 
 D4() {
@@ -90,7 +97,12 @@ D6() {
   (cd "$REPO_ROOT" && node scripts/agent-plugin.mjs --check) || die "the Flisk plugin files are out of date; run: node scripts/agent-plugin.mjs"
 }
 
-for case in D1 D2 D3 D4 D5 D6; do
+D7() {
+  log "D7 ecosystem.svg and README alt text counts match the CLI registries (scripts/docs/ecosystem.mjs)"
+  (cd "$REPO_ROOT" && node scripts/docs/ecosystem.mjs --check) || die "docs/assets/ecosystem.svg or README.md alt text is out of date; run: node scripts/docs/ecosystem.mjs"
+}
+
+for case in D1 D2 D3 D4 D5 D6 D7; do
   "$case"
   echo "PASS $case"
 done

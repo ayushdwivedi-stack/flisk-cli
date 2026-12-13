@@ -8,14 +8,14 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>{favicon}</text></svg>">
   <script>
     // Theme initialization - runs before page renders to prevent flash
-    (function() {{
+    (function() {
       const savedTheme = localStorage.getItem('tilt-ide-theme');
       const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const theme = savedTheme || (prefersDark ? 'dark' : 'light');
-      if (theme === 'light') {{
+      if (theme === 'light') {
         document.documentElement.setAttribute('data-theme', 'light');
-      }}
-    }})();
+      }
+    })();
     
     // Handle unavailable IDE services
     document.addEventListener('DOMContentLoaded', function() {
@@ -91,30 +91,30 @@
   
   <script>
     // Theme toggle functionality
-    (function() {{
+    (function() {
       const themeToggle = document.getElementById('themeToggle');
-      if (themeToggle) {{
-        themeToggle.addEventListener('click', function() {{
+      if (themeToggle) {
+        themeToggle.addEventListener('click', function() {
           const currentTheme = document.documentElement.getAttribute('data-theme');
           const newTheme = currentTheme === 'light' ? 'dark' : 'light';
-          if (newTheme === 'light') {{
+          if (newTheme === 'light') {
             document.documentElement.setAttribute('data-theme', 'light');
-          }} else {{
+          } else {
             document.documentElement.removeAttribute('data-theme');
-          }}
+          }
           localStorage.setItem('tilt-ide-theme', newTheme);
-        }});
-      }}
+        });
+      }
       
       // Mobile menu toggle
       const mobileMenuToggle = document.getElementById('mobileMenuToggle');
       const container = document.getElementById('mainContainer');
-      if (mobileMenuToggle && container) {{
-        mobileMenuToggle.addEventListener('click', function() {{
+      if (mobileMenuToggle && container) {
+        mobileMenuToggle.addEventListener('click', function() {
           container.classList.toggle('sidebar-open');
-        }});
-      }}
-    }})();
+        });
+      }
+    })();
   </script>
   {scripts}
 </body>

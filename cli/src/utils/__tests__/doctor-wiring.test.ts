@@ -434,7 +434,7 @@ describe("checkSharedPlatformPostgres", () => {
   it("skips when feature is off and nothing depends on either name", () => {
     resource("app", "api", { appType: "backend", port: 4000, dependsOn: [] });
     const result = checkSharedPlatformPostgres(root);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain("will not start");
   });
@@ -442,7 +442,7 @@ describe("checkSharedPlatformPostgres", () => {
   it("skips for a frontend-only project without a Postgres opt-in", () => {
     resource("app", "web", { appType: "frontend", port: 4000 });
     const result = checkSharedPlatformPostgres(root);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain("Database capability is disabled");
   });
@@ -600,7 +600,7 @@ describe("checkPrismaConsistency", () => {
   it("skips when no resource enables Prisma", () => {
     resource("app", "api", { appType: "backend", port: 4000, featuresEnabled: [] });
     const result = checkPrismaConsistency(root);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
   });
 
@@ -904,7 +904,7 @@ describe("checkTiltInstances", () => {
 
   it("only notes another project's Tilt", () => {
     const result = checkTiltInstances(root, fakeExec(`${tiltLine(20, "/work/other")}\n`));
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain("/work/other (pid 20)");
   });
@@ -1180,7 +1180,7 @@ describe("checkPostgresCredentials", () => {
       stubExec(() => "1\n", calls),
     );
     expect(result.isSkipped).toBe(true);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(calls).toEqual([]);
   });
 
@@ -1247,7 +1247,7 @@ describe("checkPostgresCredentials", () => {
         });
       }),
     );
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
   });
 });
@@ -1461,7 +1461,7 @@ describe("checkComposeEventWatchers", () => {
 
   it("passes quietly when nothing is orphaned and skips when it cannot look", () => {
     expect(checkComposeEventWatchers([])).toMatchObject({ didPass: true });
-    expect(checkComposeEventWatchers(null)).toMatchObject({ didPass: true, isSkipped: true });
+    expect(checkComposeEventWatchers(null)).toMatchObject({ didPass: null, isSkipped: true });
   });
 
   it("warns with the count and the repair command when orphans pile up", () => {

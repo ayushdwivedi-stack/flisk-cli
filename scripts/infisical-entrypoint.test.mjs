@@ -73,7 +73,13 @@ esac
   // BSD/macOS mktemp ignores TMPDIR when it gets no template, which would put the secrets file outside tmpDir and make
   // the leftover-file assertions vacuous; a stub that honors TMPDIR keeps them meaningful everywhere.
   const mktempStub = path.join(binDir, "mktemp");
-  writeFileSync(mktempStub, '#!/bin/sh\nf="$TMPDIR/tmp.$$"\n: > "$f"\nchmod 600 "$f"\necho "$f"\n');
+  // FAKE_MKTEMP_DELAY creates the file, then holds mktemp before it returns. The TERM test sets it so the signal lands
+  // in the window where the file exists but the entrypoint has not yet resumed from `$(mktemp)` - the window that
+  // killed the shell outright (exit code null instead of 143) while the traps were installed after mktemp returned.
+  writeFileSync(
+    mktempStub,
+    '#!/bin/sh\nf="$TMPDIR/tmp.$$"\n: > "$f"\nchmod 600 "$f"\nif [ -n "$FAKE_MKTEMP_DELAY" ]; then sleep "$FAKE_MKTEMP_DELAY"; fi\necho "$f"\n',
+  );
   chmodSync(mktempStub, 0o755);
 
   for (const stub of ["nc", "psql"]) {
@@ -279,7 +285,7 @@ for (const shell of availableShells()) {
             binDir,
             tmpDir,
             secretsFixture,
-            extra: { FAKE_INFISICAL_SLEEP: "2" },
+            extra: { FAKE_INFISICAL_SLEEP: "2", FAKE_MKTEMP_DELAY: "1" },
           }),
         },
       );
@@ -291,7 +297,8 @@ for (const shell of availableShells()) {
       child.stderr.on("data", (chunk) => {
         stderr += chunk;
       });
-      // Wait until the temp file exists (the fetch is in flight), then terminate the entrypoint.
+      // Wait until the temp file exists (mktemp is still holding, the fetch has not started), then terminate the
+      // entrypoint. The traps must already be in place, so the TERM cannot kill the shell by default action.
       for (let i = 0; i < 100 && readdirSync(tmpDir).length === 0; i++) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }

@@ -4,6 +4,7 @@
  */
 export declare function regenerateAction(options: {
     dryRun?: boolean;
+    force?: boolean;
     ignoreVersion?: boolean;
     json?: boolean;
 }): Promise<void>;

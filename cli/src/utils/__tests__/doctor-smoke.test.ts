@@ -8,7 +8,7 @@ describe("summarizeSmokeResults", () => {
   it("skips when no service declares a read-only check", () => {
     const result = summarizeSmokeResults([]);
     expect(result.isSkipped).toBe(true);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.message).toBe("No read-only smoke checks declared");
   });
 

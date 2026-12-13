@@ -115,5 +115,8 @@ export function buildPromptArguments(argumentsList: unknown): Record<string, str
 
 /** icon-512.png beside the endpoint: https://host/mcp has its icon at https://host/icon-512.png. */
 export function iconUrlFor(url: string): string {
-  return new URL("icon-512.png", url).toString();
+  const icon = new URL("icon-512.png", url);
+  icon.username = "";
+  icon.password = "";
+  return icon.toString();
 }

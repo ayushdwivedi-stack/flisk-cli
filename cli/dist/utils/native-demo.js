@@ -125,15 +125,17 @@ export function writeNativeDemo(dir, ports, readTemplate = loadTemplate) {
         writeFileSync(path, contents);
     }
 }
-/** The website URL of a demo that is still running in `dir`, or null. */
-export function runningNativeDemoUrl(dir) {
+/** The result URLs of a demo still running in `dir`, or null when the website is unavailable. */
+export function runningNativeDemoUrls(dir) {
     const state = readNativeRunState(dir);
     if (!state || !isProcessAlive(state.pid))
         return null;
-    const web = state.services.web;
-    if (web?.url)
-        return web.url;
-    return web?.port ? `http://localhost:${web.port}` : null;
+    const { web, api } = state.services;
+    const webUrl = web?.url || (web?.port ? `http://localhost:${web.port}` : null);
+    if (!webUrl)
+        return null;
+    const apiUrl = api?.url || (api?.port ? `http://localhost:${api.port}` : undefined);
+    return { web: webUrl, api: apiUrl ? new URL("/api/menu", apiUrl).href : undefined };
 }
 /**
  * Starts `flisk up --json` in the demo folder as a detached process whose output goes to `logPath`, and resolves with the
@@ -197,19 +199,23 @@ export function startNativeDemo(invocation, dir, logPath, options = {}) {
 export async function runNativeDemo(input) {
     const { destination, invocation } = input;
     const open = input.open ?? ((url) => openUrl(url));
-    console.log(chalk.gray(`📁 Demo folder: ${destination}`));
-    const running = runningNativeDemoUrl(destination);
+    console.error(chalk.gray(`📁 Demo folder: ${destination}`));
+    const stopHint = `Stop it with \`flisk down\` in ${destination}.`;
+    const running = runningNativeDemoUrls(destination);
     if (running) {
-        console.log(chalk.gray(`The demo is already running: ${running}`));
-        await open(running);
+        console.log(`The demo is already running: ${running.web}`);
+        if (running.api)
+            console.log(running.api);
+        console.log(stopHint);
+        await open(running.web);
         return 0;
     }
     if (!canWriteNativeDemo(destination)) {
-        console.log(chalk.yellow(`${destination} already exists and is not a Flisk demo folder.`));
-        console.log(chalk.gray("  Remove it, or use --project <dir> to put the demo somewhere else."));
+        console.error(chalk.yellow(`${destination} already exists and is not a Flisk demo folder.`));
+        console.error(chalk.gray("  Remove it, or use --dir <path> to put the demo somewhere else."));
         return 1;
     }
-    console.log(chalk.gray(`Running the small demo as local processes (${input.reason}). With Docker running and Tilt installed, flisk demo starts the full restaurant demo.`));
+    console.error(chalk.gray(`Running the small demo as local processes (${input.reason}). With Docker running and Tilt installed, flisk demo starts the full restaurant demo.`));
     let phases = [
         { id: "write", label: "Writing the demo app", status: "active" },
         { id: "start", label: "Starting services (no Docker)", status: "pending" },
@@ -235,7 +241,7 @@ export async function runNativeDemo(input) {
         writeNativeDemo(destination, ports);
     }
     catch (error) {
-        stage.fail(error instanceof Error ? error.message : String(error), "Free a port between 3000 and 4100, or use --project <dir> in a folder you can write to.");
+        stage.fail(error instanceof Error ? error.message : String(error), "Free a port between 3000 and 4100, or use --dir <path> in a folder you can write to.");
         stage.stop();
         return 1;
     }
@@ -253,11 +259,14 @@ export async function runNativeDemo(input) {
     const webUrl = `http://localhost:${ports.web}`;
     await open(webUrl);
     stage.finish({
-        urls: [webUrl, `http://localhost:${ports.api}/api/menu`],
+        urls: [],
         summary: "2 app services · local processes · no Docker",
-        hint: `Stop it with \`flisk down\` in ${destination}.`,
+        hint: "",
         version: input.version,
     });
     stage.stop();
+    console.log(webUrl);
+    console.log(`http://localhost:${ports.api}/api/menu`);
+    console.log(stopHint);
     return 0;
 }

@@ -55,12 +55,15 @@ export const completionCommand = new Command("completion")
     .option("--install", "Install completion; prints any shell configuration steps still needed")
     .addHelpText("after", "\nExamples:\n  flisk completion zsh --install\n  flisk completion bash --install\n  flisk completion fish --install")
     .action((shellArgument, options, command) => {
+    if (options.install && options.output !== undefined) {
+        new FliskError("--install and --output cannot be used together.", ["Use --install for the standard shell location, or --output to write a custom file"], 2).exit();
+    }
     // The argument and the option both name the shell, so two different values would silently
     // ignore one of them.
     if (shellArgument !== undefined &&
         options.shell !== undefined &&
         shellArgument.trim().toLowerCase() !== options.shell.trim().toLowerCase()) {
-        new FliskError(`Conflicting shells: argument "${shellArgument}" does not match --shell "${options.shell}".`, ["Pass the shell once, either as the argument or with --shell"]).exit();
+        new FliskError(`Conflicting shells: argument "${shellArgument}" does not match --shell "${options.shell}".`, ["Pass the shell once, either as the argument or with --shell"], 2).exit();
     }
     const requestedShell = options.shell ?? shellArgument;
     const environmentShell = basename(process.env.SHELL ?? "")
@@ -75,7 +78,7 @@ export const completionCommand = new Command("completion")
     }
     if (!SUPPORTED_SHELLS.includes(shell)) {
         showError(`Unsupported shell: ${shell}`, "Supported shells: bash, zsh, fish, powershell");
-        process.exit(1);
+        process.exit(2);
     }
     // The candidates come from the program this command is registered on, so the completions and
     // the CLI always offer the same commands and flags.

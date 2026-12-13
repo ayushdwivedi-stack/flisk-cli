@@ -1,0 +1,56 @@
+name: 🏷️ RELEASE | Parity | Binary release tag check
+
+# Verifies that tags on flisk-sh/flisk-cli have matching published releases on
+# flisk-sh/releases (#211). Runs when a v*.*.* tag or release is published,
+# once a day on a schedule, or on manual dispatch.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  release:
+    types: [published]
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Optional release tag to verify (e.g. v1.4.78); leave empty to check recent tags
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-parity-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-parity:
+    name: Release binary tag parity
+    if: github.repository == 'flisk-sh/flisk-cli'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check binary release tag parity
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          tag="${INPUT_TAG:-${RELEASE_TAG:-}}"
+          if [ -z "$tag" ] && [ "$REF_TYPE" = "tag" ]; then
+            tag="$REF_NAME"
+          fi
+          if [ -n "$tag" ]; then
+            node scripts/check-release-parity.mjs --tag "$tag"
+          else
+            node scripts/check-release-parity.mjs
+          fi

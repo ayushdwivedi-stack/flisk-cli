@@ -196,6 +196,19 @@ describe("collectAnswers without a terminal", () => {
     expect(digitStart.suggestions.join("\n")).not.toContain("9lives");
   });
 
+  it.each([
+    ["ünï", "uni"],
+    ["Café Shop", "cafe-shop"],
+    ["日本", "my-app"],
+    ["nï", "my-app"],
+  ])("suggests a usable name for %s", async (raw, suggested) => {
+    const error = await collectAnswers(raw, {}, false).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(FliskError);
+    expect((error as FliskError).suggestions.join("\n")).toMatch(
+      new RegExp(`flisk create ${suggested}$`),
+    );
+  });
+
   it("states the 48-character limit and trims the suggested command to it", () => {
     const long = projectNameError("a".repeat(60));
     expect(long.message).toMatch(/at most 48 characters/);
@@ -943,8 +956,11 @@ describe("flisk create (the real CLI, no terminal)", () => {
       backend: { language: defaultLanguage?.id ?? "", framework: defaultFramework },
       extras: [],
     });
-    // Two local services: install each one that has a package.json, then flisk up starts both.
+    // Both JavaScript apps are covered by the root install, then flisk up starts them.
     expect(services.map((s) => s.dir)).toEqual(["web", "api"]);
+    const manifest = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+    expect(manifest.workspaces).toEqual(expect.arrayContaining(["services/*/*", "web", "api"]));
+    expect(printed).toMatch(/^ {2}bun install$/m);
     for (const service of services) {
       const hasPackage = existsSync(join(project, service.dir, "package.json"));
       const scripts = hasPackage
@@ -955,9 +971,7 @@ describe("flisk create (the real CLI, no terminal)", () => {
         .trim()
         .split(/\s+/)[0];
       const manager = ["bun", "pnpm", "yarn"].includes(runner) ? runner : "npm";
-      expect(printed.includes(`(cd ${service.dir} && ${manager} install)`), service.dir).toBe(
-        hasPackage,
-      );
+      expect(printed).not.toContain(`(cd ${service.dir} && ${manager} install)`);
       expect(service.run).toBe(scripts.dev ? `${manager} run dev` : "");
     }
     expect(printed).toContain("flisk up");
@@ -1009,6 +1023,29 @@ describe("flisk create (the real CLI, no terminal)", () => {
     expect(existsSync(join(dirOf(), "plain", "services", "main"))).toBe(false);
     expect(existsSync(join(dirOf(), "plain", "web", "service.json"))).toBe(true);
   }, 240_000);
+
+  it("suggests extras in the requested category instead of listing unrelated options", () => {
+    const run = runFlisk(["create", "--extras", "queue", "--yes", "--dry-run", "x"], {
+      cwd: dirOf(),
+    });
+    const output = run.stdout + run.stderr;
+    expect(run.status).toBe(1);
+    expect(output).toMatch(/Did you mean .*queue:nats/);
+    expect(output).not.toContain("database:redis");
+  });
+
+  it("explains an implicit runtime switch on stderr while keeping JSON stdout valid", () => {
+    const args = ["create", "--extras", "queue:nats", "--yes", "--dry-run", "x", "--json"];
+    const implicit = runFlisk(args, { cwd: dirOf() });
+    expect(implicit.status, implicit.stdout + implicit.stderr).toBe(0);
+    expect(parseEnvelope(implicit.stdout).data).toMatchObject({ dryRun: true });
+    expect(implicit.stderr).toContain("--extras needs Docker, so the runtime is docker");
+
+    const explicit = runFlisk([...args, "--runtime", "docker"], { cwd: dirOf() });
+    expect(explicit.status, explicit.stdout + explicit.stderr).toBe(0);
+    expect(parseEnvelope(explicit.stdout).data).toEqual(parseEnvelope(implicit.stdout).data);
+    expect(explicit.stderr).not.toContain("--extras needs Docker");
+  });
 
   it("a starter the CLI writes itself is created and needs no Docker", () => {
     const starter = starterCatalog().find((s) => s.local);

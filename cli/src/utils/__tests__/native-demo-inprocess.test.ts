@@ -10,7 +10,7 @@ import { createDemoStage, type DemoStage } from "../demo-stage.js";
 import {
   containerDemoProblem,
   runNativeDemo,
-  runningNativeDemoUrl,
+  runningNativeDemoUrls,
   startNativeDemo,
 } from "../native-demo.js";
 import { isPortListening, nativeRunStatePath } from "../native-runtime.js";
@@ -39,6 +39,7 @@ vi.mock("../demo-stage.js", async (importOriginal) => ({
 
 let stage: { [K in keyof DemoStage]: ReturnType<typeof vi.fn> };
 let logs: string[];
+let errors: string[];
 
 /** A child that runs `onSpawn` shortly after it starts, like a real process writing its log or exiting. */
 function fakeChild(onSpawn: (child: EventEmitter) => void) {
@@ -54,7 +55,10 @@ function logPathOf(dir: string): string {
 function writeRunState(dir: string, pid: number, web: Record<string, unknown> | undefined) {
   const path = nativeRunStatePath(dir);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify({ pid, startedAt: "now", services: web ? { web } : {} }));
+  writeFileSync(
+    path,
+    JSON.stringify({ pid, startedAt: "now", services: web ? { web, api: { port: 4010 } } : {} }),
+  );
 }
 
 beforeEach(() => {
@@ -62,8 +66,12 @@ beforeEach(() => {
   vi.mocked(createDemoStage).mockReturnValue(stage as unknown as DemoStage);
   vi.mocked(isPortListening).mockResolvedValue(false);
   logs = [];
+  errors = [];
   vi.spyOn(console, "log").mockImplementation((...line: unknown[]) => {
     logs.push(line.map(String).join(" "));
+  });
+  vi.spyOn(console, "error").mockImplementation((...line: unknown[]) => {
+    errors.push(line.map(String).join(" "));
   });
 });
 
@@ -104,17 +112,20 @@ describe("containerDemoProblem with the default probe", () => {
   });
 });
 
-describe("runningNativeDemoUrl", () => {
+describe("runningNativeDemoUrls", () => {
   it("builds the URL from the website port when the state has no URL", () => {
     const dir = createTempDir();
     writeRunState(dir, process.pid, { port: 3007 });
-    expect(runningNativeDemoUrl(dir)).toBe("http://localhost:3007");
+    expect(runningNativeDemoUrls(dir)).toEqual({
+      web: "http://localhost:3007",
+      api: "http://localhost:4010/api/menu",
+    });
   });
 
   it("is null when the live run has no website", () => {
     const dir = createTempDir();
     writeRunState(dir, process.pid, undefined);
-    expect(runningNativeDemoUrl(dir)).toBeNull();
+    expect(runningNativeDemoUrls(dir)).toBeNull();
   });
 });
 
@@ -147,6 +158,8 @@ describe("runNativeDemo", () => {
     expect(code).toBe(0);
     expect(openUrl).toHaveBeenCalledWith("http://localhost:3009");
     expect(logs.join("\n")).toContain("The demo is already running: http://localhost:3009");
+    expect(logs).toContain("http://localhost:4010/api/menu");
+    expect(logs).toContain(`Stop it with \`flisk down\` in ${dir}.`);
     expect(spawn).not.toHaveBeenCalled();
     expect(createDemoStage).not.toHaveBeenCalled();
   });
@@ -163,8 +176,8 @@ describe("runNativeDemo", () => {
       open,
     });
     expect(code).toBe(1);
-    expect(logs.join("\n")).toContain("already exists and is not a Flisk demo folder");
-    expect(logs.join("\n")).toContain("--project <dir>");
+    expect(errors.join("\n")).toContain("already exists and is not a Flisk demo folder");
+    expect(errors.join("\n")).toContain("--dir <path>");
     expect(open).not.toHaveBeenCalled();
     expect(spawn).not.toHaveBeenCalled();
   });
@@ -231,7 +244,7 @@ describe("runNativeDemo", () => {
       open,
     });
     expect(code).toBe(0);
-    expect(logs.join("\n")).toContain(
+    expect(errors.join("\n")).toContain(
       "Running the small demo as local processes (--no-docker was passed)",
     );
 
@@ -255,12 +268,17 @@ describe("runNativeDemo", () => {
       ["start", "done"],
     ]);
     expect(stage.finish).toHaveBeenCalledWith({
-      urls: ["http://localhost:3000", "http://localhost:4000/api/menu"],
+      urls: [],
       summary: "2 app services · local processes · no Docker",
-      hint: `Stop it with \`flisk down\` in ${dir}.`,
+      hint: "",
       version: "1.2.3",
     });
     expect(stage.fail).not.toHaveBeenCalled();
     expect(stage.stop).toHaveBeenCalled();
+    expect(logs).toEqual([
+      "http://localhost:3000",
+      "http://localhost:4000/api/menu",
+      `Stop it with \`flisk down\` in ${dir}.`,
+    ]);
   });
 });

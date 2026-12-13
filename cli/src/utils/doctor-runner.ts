@@ -1,16 +1,17 @@
 /** Runs doctor checks, skips container checks once the runtime failed, and orders and summarises results. */
 import type { CheckResult } from "../types/index.js";
 import { CONTAINER_RUNTIME_CHECK } from "./constants.js";
+import { skippedCheck } from "./doctor-check-result.js";
 import { timeDoctorCheck } from "./doctor-report.js";
 import type { ExecAsync } from "./exec-async.js";
 
 /** Failures are shown before passing statuses, with a 5432 conflict first. */
 export function orderDoctorResults(results: CheckResult[]): CheckResult[] {
   const failures = results.filter(
-    (result) => !result.didPass && !result.isSkipped && !result.isWarning,
+    (result) => result.didPass === false && !result.isSkipped && !result.isWarning,
   );
   const remaining = results.filter(
-    (result) => result.didPass || result.isSkipped || result.isWarning,
+    (result) => result.didPass === true || Boolean(result.isSkipped) || Boolean(result.isWarning),
   );
   failures.sort((left, right) => {
     const rank = (result: CheckResult) => {
@@ -132,12 +133,7 @@ function skippedContainerCheck(check: DoctorCheckFn): CheckResult {
       checkName = "Container check";
     }
   }
-  return {
-    name: checkName,
-    didPass: true,
-    isSkipped: true,
-    message: `Docker not running - skipped ${checkName} check`,
-  };
+  return skippedCheck(checkName, `Docker not running - skipped ${checkName} check`);
 }
 
 type SettledCheck = PromiseSettledResult<CheckResult>;
@@ -185,10 +181,10 @@ export async function runChecks(
       }
       const result = await runOne(check);
       results.push(result);
-      if (result.name === CONTAINER_RUNTIME_CHECK && !result.didPass) {
+      if (result.name === CONTAINER_RUNTIME_CHECK && result.didPass === false) {
         containerRuntimeFailed = true;
       }
-      if (!result.didPass && !result.isSkipped && !result.isWarning) break;
+      if (result.didPass === false && !result.isSkipped && !result.isWarning) break;
     }
     return results;
   }
@@ -219,7 +215,7 @@ export async function runChecks(
     runtimeFailedAtStart ||
     (runtimeIndex !== undefined &&
       slots[runtimeIndex]?.status === "fulfilled" &&
-      !slots[runtimeIndex].value.didPass);
+      slots[runtimeIndex].value.didPass === false);
   const runnableDependent = dependent.filter(
     (index) =>
       !runtimeFailedAtStart &&
@@ -247,7 +243,7 @@ export function formatDoctorSummary(results: CheckResult[]): string {
   let skipped = 0;
   let warned = 0;
   for (const result of results) {
-    if (result.isSkipped) {
+    if (result.isSkipped || result.didPass === null) {
       skipped++;
     } else if (result.isWarning) {
       warned++;

@@ -119,7 +119,7 @@ describe("resolveMcpCheckTarget", () => {
   it("refuses a target with :// that is not a URL", async () => {
     const error = await resolveMcpCheckTarget("://nope").catch((e) => e);
     expect(error).toBeInstanceOf(FliskError);
-    expect(error.message).toBe('"://nope" is not a valid URL');
+    expect(error.message).toBe("The MCP endpoint is not a valid URL");
     expect(error.exitCode).toBe(2);
   });
 
@@ -179,9 +179,47 @@ describe("resolveMcpCheckTarget", () => {
     expect(error.suggestions.join("\n")).toContain("tools");
   });
 
+  it.each([
+    ["example.com", "https://example.com/mcp"],
+    ["citable.flisk.si/mcp", "https://citable.flisk.si/mcp"],
+  ])(
+    "treats a bare host %s that is not a resource as a URL problem",
+    async (target, suggestion) => {
+      discovery.createDiscoveryContext.mockReturnValue({
+        resources: [makeResource("tools", "mcp")],
+      });
+      const error = await resolveMcpCheckTarget(target).catch((e) => e);
+      expect(error).toBeInstanceOf(FliskError);
+      expect(error.message).toBe(`"${target}" is not a resource name or a URL`);
+      expect(error.suggestions.join("\n")).toContain(
+        `Include the scheme, for example ${suggestion}`,
+      );
+      expect(error.suggestions.join("\n")).not.toContain("Valid resources");
+      expect(error.exitCode).toBe(1);
+    },
+  );
+
+  it("keeps listing resources for an unknown name with a trailing dot", async () => {
+    discovery.createDiscoveryContext.mockReturnValue({
+      resources: [makeResource("tools", "mcp")],
+    });
+    const error = await resolveMcpCheckTarget("tool.").catch((e) => e);
+    expect(error).toBeInstanceOf(FliskError);
+    expect(error.message).toBe('No resource named "tool."');
+    expect(error.suggestions.join("\n")).toContain("Valid resources: tools");
+  });
+
+  it("still resolves a real resource name that is not a bare host", async () => {
+    const tools = makeResource("tools", "mcp");
+    discovery.createDiscoveryContext.mockReturnValue({ resources: [tools] });
+    statusPorts.buildServicePorts.mockReturnValue({ url: "http://demo.localhost:8080/api/tools/" });
+
+    await expect(resolveMcpCheckTarget("tools")).resolves.toMatchObject({ resource: "tools" });
+  });
+
   it("fails for a resource with no HTTP route", async () => {
     discovery.createDiscoveryContext.mockReturnValue({
-      resources: [makeResource("jobs", "worker")],
+      resources: [makeResource("jobs", "mcp")],
     });
     statusPorts.buildServicePorts.mockReturnValue({ url: null });
     const error = await resolveMcpCheckTarget("jobs").catch((e) => e);
@@ -208,6 +246,7 @@ describe("flisk mcp check (in-process)", () => {
     const run = await runCheck(["https://mcp.example.com/mcp"]);
 
     expect(checker.runMcpCheck).toHaveBeenCalledWith("https://mcp.example.com/mcp", {
+      timeoutMs: 10_000,
       call: false,
       icon: true,
       userAgent: "flisk-mcp-check/9.9.9 (+https://flisk.sh)",
@@ -238,6 +277,30 @@ describe("flisk mcp check (in-process)", () => {
     expect(run.stdout).toContain("1 of 2 checks passed, 1 failed");
     expect(process.exitCode).toBe(1);
   });
+
+  it("--timeout sets the limit for each request, in seconds (#888)", async () => {
+    checker.runMcpCheck.mockImplementation(async (url) => passingReport(url));
+
+    await runCheck(["https://mcp.example.com/mcp", "--timeout", "2"]);
+
+    expect(checker.runMcpCheck).toHaveBeenCalledWith(
+      "https://mcp.example.com/mcp",
+      expect.objectContaining({ timeoutMs: 2_000 }),
+    );
+  });
+
+  it.each(["0", "-1", "1.5", "601", "soon", ""])(
+    "refuses --timeout %j with exit code 2 and sends nothing",
+    async (value) => {
+      const run = await runCheck(["https://mcp.example.com/mcp", "--timeout", value]);
+
+      expect(run.status).toBe(2);
+      expect(run.stderr.replace(ANSI, "")).toContain(
+        "--timeout must be a whole number of seconds from 1 to 600",
+      );
+      expect(checker.runMcpCheck).not.toHaveBeenCalled();
+    },
+  );
 
   it("prints the error and exits 2 when the target is refused", async () => {
     const run = await runCheck(["http://mcp.example.com/mcp"]);

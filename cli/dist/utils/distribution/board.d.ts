@@ -45,6 +45,8 @@ export interface BoardRow {
 }
 export interface Board {
     rows: BoardRow[];
+    /** Set once when there is no distribution.json, so cells do not repeat the suggestion. */
+    hint?: string;
 }
 /**
  * The Zachman board. Rows are the six perspectives, columns the six questions. Every cell is read

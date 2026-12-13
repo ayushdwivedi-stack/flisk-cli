@@ -16,6 +16,7 @@ import { ProcessExitError } from "../../utils/errors.js";
 import { getHostPortPlan } from "../../utils/host-port-config.js";
 import { isProcessAlive, readNativeRunState } from "../../utils/native-runtime.js";
 import { discoverResourcesWithProblems } from "../../utils/services.js";
+import { tiltGetUiResources } from "../../utils/up-readiness/format.js";
 import { openUrl } from "../../utils/url-actions.js";
 import { findReadyFrontend, isFrontendReady, openCommand, openFirstFrontend } from "../open.js";
 
@@ -40,6 +41,10 @@ vi.mock("../../utils/colima.js", async (importOriginal) => ({
 vi.mock("../../utils/url-actions.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../utils/url-actions.js")>()),
   openUrl: vi.fn(),
+}));
+vi.mock("../../utils/up-readiness/format.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/up-readiness/format.js")>()),
+  tiltGetUiResources: vi.fn(),
 }));
 vi.mock("../../utils/native-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../utils/native-runtime.js")>()),
@@ -121,6 +126,8 @@ beforeEach(() => {
   vi.mocked(getHostPortPlan).mockClear().mockResolvedValue(PLAN);
   vi.mocked(readNativeRunState).mockReturnValue(null);
   vi.mocked(isProcessAlive).mockReturnValue(false);
+  // A started container stack answers on Tilt's port, so these cases wait for the frontend as a booting stack.
+  vi.mocked(tiltGetUiResources).mockResolvedValue('{"items":[]}');
 });
 
 afterEach(() => {
@@ -157,8 +164,9 @@ describe("openFirstFrontend, in process", () => {
     } as unknown as ReturnType<typeof discoverResourcesWithProblems>);
 
     expect(await open(root)).toBeNull();
-    expect(stdout).toContain("This project has no frontend service to open.");
-    expect(stdout).toContain("add a frontend with `flisk resource`");
+    // Rendered through FliskError, which writes to stderr (#716).
+    expect(stderr).toContain("This project has no frontend service to open.");
+    expect(stderr).toContain("Add a frontend with `flisk resource`");
     expect(openUrl).not.toHaveBeenCalled();
   });
 
@@ -203,6 +211,36 @@ describe("openFirstFrontend, in process", () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
+  it("says a stopped named frontend is stopped, not that no frontend answered", async () => {
+    const root = createTempProject({ projectJson: { project: { name: "two-fe" } } });
+    vi.mocked(discoverResourcesWithProblems).mockReturnValue({
+      resources: [
+        makeResource("web", "frontend", { command: "npm run dev", port: 5173 }),
+        makeResource("admin", "frontend", { command: "npm run dev", port: 5174 }),
+      ],
+      problems: [],
+    } as unknown as ReturnType<typeof discoverResourcesWithProblems>);
+    vi.mocked(readNativeRunState).mockReturnValue({
+      pid: 123,
+      startedAt: "2026-11-19T00:00:00.000Z",
+      services: {
+        web: { pid: 456, port: 5173, ready: true },
+        admin: { pid: 457, port: 5174, ready: false },
+      },
+    });
+    vi.mocked(isProcessAlive).mockImplementation((pid) => pid !== 457);
+    answer((url) => (url === "http://localhost:5173" ? 200 : 503));
+
+    const pending = openFirstFrontend(root, { isPrintOnly: true, resource: "admin" });
+    await vi.runAllTimersAsync();
+    expect(await pending).toBeNull();
+
+    expect(stderr).toContain("admin is stopped.");
+    expect(stderr).toContain("flisk restart admin");
+    expect(stderr).not.toContain("No frontend answered yet");
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
   it("waits when a local-process supervisor is active", async () => {
     const root = createTempProject({ projectJson: { project: { name: "native-shop" } } });
     vi.mocked(discoverResourcesWithProblems).mockReturnValue({
@@ -212,7 +250,7 @@ describe("openFirstFrontend, in process", () => {
     vi.mocked(readNativeRunState).mockReturnValue({
       pid: 123,
       startedAt: "2026-11-19T00:00:00.000Z",
-      services: {},
+      services: { web: { pid: 456, port: 5173, ready: false } },
     });
     vi.mocked(isProcessAlive).mockReturnValue(true);
     let calls = 0;
@@ -222,6 +260,121 @@ describe("openFirstFrontend, in process", () => {
 
     expect(isProcessAlive).toHaveBeenCalledWith(123);
     expect(openUrl).toHaveBeenCalledWith("http://localhost:5173");
+  });
+
+  it("fails immediately when a local-process run excludes the frontend", async () => {
+    const root = projectWith(
+      "s1",
+      makeResource("s1-web", "frontend", { command: "npm run dev", port: 3000 }),
+      makeResource("w1", "worker", { command: "node worker.js" }),
+    );
+    vi.mocked(readNativeRunState).mockReturnValue({
+      pid: 123,
+      startedAt: "2026-12-07T00:00:00.000Z",
+      services: { w1: { pid: 456, ready: true } },
+    });
+    vi.mocked(isProcessAlive).mockReturnValue(true);
+    const fetchMock = vi.fn().mockRejectedValue(new Error("refused"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Resolves directly without running timers: no 120 s wait occurs.
+    expect(await openFirstFrontend(root)).toBeNull();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(stderr).toContain("s1-web is not part of the running stack.");
+    expect(stderr).toContain("flisk up --force");
+    expect(stderr).toContain("flisk up --force --only s1-web");
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("names every frontend when none is part of a local-process run, and opens the running one when one is", async () => {
+    const root = projectWith(
+      "multi-native",
+      makeResource("admin", "frontend", { command: "npm run dev", port: 3001 }),
+      makeResource("storefront", "frontend", { command: "npm run dev", port: 3002 }),
+      makeResource("w1", "worker", { command: "node worker.js" }),
+    );
+    vi.mocked(isProcessAlive).mockReturnValue(true);
+    vi.mocked(readNativeRunState).mockReturnValue({
+      pid: 123,
+      startedAt: "2026-12-07T00:00:00.000Z",
+      services: { w1: { pid: 456, ready: true } },
+    });
+
+    expect(await openFirstFrontend(root)).toBeNull();
+    expect(stderr).toContain(
+      "None of the frontends (admin, storefront) are part of the running stack.",
+    );
+    expect(stderr).toContain("flisk up --force");
+
+    stderr = "";
+    vi.mocked(readNativeRunState).mockReturnValue({
+      pid: 123,
+      startedAt: "2026-12-07T00:00:00.000Z",
+      services: { storefront: { pid: 789, port: 3002, ready: false } },
+    });
+    // Explicitly asking for the excluded frontend fails immediately.
+    expect(await openFirstFrontend(root, { resource: "admin" })).toBeNull();
+    expect(stderr).toContain("admin is not part of the running stack.");
+
+    // Asking with no name waits for the frontend that IS part of the run.
+    let calls = 0;
+    answer((url) => (url === "http://localhost:3002" && ++calls > 1 ? 200 : 503));
+    vi.mocked(openUrl).mockResolvedValue(true);
+    expect(await open(root)).toBe("http://localhost:3002");
+    expect(openUrl).toHaveBeenCalledWith("http://localhost:3002");
+  });
+
+  it("fails immediately for a container project when Tilt marks the target frontend Disabled", async () => {
+    const root = shopProject();
+    vi.mocked(tiltGetUiResources).mockResolvedValue(
+      JSON.stringify({
+        items: [
+          { metadata: { name: "orders-api" }, status: { disableStatus: { state: "Enabled" } } },
+          { metadata: { name: "admin" }, status: { disableStatus: { state: "Disabled" } } },
+          { metadata: { name: "storefront" }, status: { disableStatus: { state: "Disabled" } } },
+        ],
+      }),
+    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response("404 page not found", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await openFirstFrontend(root)).toBeNull();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(stderr).toContain(
+      "None of the frontends (admin, storefront) are part of the running stack.",
+    );
+    expect(stderr).toContain("flisk up --force");
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("skips Disabled frontends in Tilt and opens the enabled one instead of hitting a 404", async () => {
+    const root = shopProject();
+    vi.mocked(tiltGetUiResources).mockResolvedValue(
+      JSON.stringify({
+        items: [
+          { metadata: { name: "admin" }, status: { disableStatus: { state: "Disabled" } } },
+          { metadata: { name: "storefront" }, status: { disableStatus: { state: "Enabled" } } },
+        ],
+      }),
+    );
+    // Traefik answers 404 for disabled routes (which isFrontendReady treats as < 500), so admin must not be probed.
+    const seenUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        seenUrls.push(String(input));
+        return new Response("ok", { status: String(input) === SHOP ? 200 : 404 });
+      }),
+    );
+    vi.mocked(openUrl).mockResolvedValue(true);
+
+    expect(await open(root)).toBe(SHOP);
+    expect(seenUrls).toEqual([SHOP]);
+    expect(openUrl).toHaveBeenCalledWith(SHOP);
   });
 
   it("fails promptly for a local-process project with no active run and avoids Docker advice", async () => {
@@ -251,7 +404,7 @@ describe("openFirstFrontend, in process", () => {
     vi.mocked(readNativeRunState).mockReturnValue({
       pid: 123,
       startedAt: "2026-11-19T00:00:00.000Z",
-      services: {},
+      services: { web: { pid: 456, port: 5173, ready: false } },
     });
     vi.mocked(isProcessAlive).mockReturnValue(true);
     answer(() => 503);
@@ -362,6 +515,27 @@ describe("flisk open, in process", () => {
     await print(root);
 
     expect(stderr).toContain("No frontend is answering at http://localhost:5173.");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("fails promptly with --print when a local run excludes the frontend", async () => {
+    const root = projectWith(
+      "s1",
+      makeResource("s1-web", "frontend", { command: "npm run dev", port: 3000 }),
+      makeResource("w1", "worker", { command: "node worker.js" }),
+    );
+    vi.mocked(readNativeRunState).mockReturnValue({
+      pid: 123,
+      startedAt: "2026-12-07T00:00:00.000Z",
+      services: { w1: { pid: 456, ready: true } },
+    });
+    vi.mocked(isProcessAlive).mockReturnValue(true);
+
+    await print(root);
+
+    expect(stdout).toBe("");
+    expect(stderr).toContain("s1-web is not part of the running stack.");
+    expect(stderr).toContain("flisk up --force");
     expect(process.exitCode).toBe(1);
   });
 
@@ -693,6 +867,29 @@ describe("flisk open, in process", () => {
       expect(envelope.data).toBeNull();
       expect(envelope.errors[0]?.code).toBe("FRONTEND_NOT_READY");
       expect(envelope.errors[0]?.message).toContain("http://localhost:5173");
+    });
+
+    it("returns a prompt FRONTEND_NOT_READY envelope naming the frontend when excluded from the run", async () => {
+      const root = projectWith(
+        "s1",
+        makeResource("s1-web", "frontend", { command: "npm run dev", port: 3000 }),
+        makeResource("w1", "worker", { command: "node worker.js" }),
+      );
+      vi.mocked(readNativeRunState).mockReturnValue({
+        pid: 123,
+        startedAt: "2026-12-07T00:00:00.000Z",
+        services: { w1: { pid: 456, ready: true } },
+      });
+      vi.mocked(isProcessAlive).mockReturnValue(true);
+
+      const { envelope, status } = await runWithJson(root, ["--json"]);
+
+      expect(status).toBe(1);
+      expect(envelope.data).toBeNull();
+      expect(envelope.errors[0]?.code).toBe("FRONTEND_NOT_READY");
+      expect(envelope.errors[0]?.message).toBe("s1-web is not part of the running stack.");
+      expect(stdout).toContain("flisk up --force");
+      expect(openUrl).not.toHaveBeenCalled();
     });
 
     it("outputs FRONTEND_NOT_READY error in machine envelope and exits 1 when no frontend answers", async () => {

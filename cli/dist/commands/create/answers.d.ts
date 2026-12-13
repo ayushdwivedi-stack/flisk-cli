@@ -22,4 +22,4 @@ export declare function isInteractive(options: CreateOptions, tty: {
  * Collects the answers. A flag wins over a question, and a question is only asked for a part the chosen shape uses. Without a
  * terminal the registries' defaults fill what a flag did not.
  */
-export declare function collectAnswers(nameArg: string | undefined, options: CreateOptions, interactive: boolean): Promise<CreateAnswers>;
+export declare function collectAnswers(nameArg: string | undefined, options: CreateOptions, interactive: boolean, onExtrasRuntimeSwitch?: () => void, onDuplicateExtra?: (id: string) => void): Promise<CreateAnswers>;

@@ -16,7 +16,7 @@ dir="$(cd "$(dirname "$0")/../../../.." && pwd)/examples/byo/$name"
 image="flisk-byo-verify-$name"
 container="$image-$$"
 
-[ -d "$dir" ] || { echo "no such example: $dir" >&2; exit 2; }
+[[ -d "$dir" ]] || { echo "no such example: $dir" >&2; exit 2; }
 cleanup() { docker rm -f "$container" >/dev/null 2>&1 || true; docker rmi -f "$image" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
@@ -27,12 +27,12 @@ host_port="$(docker port "$container" 4000/tcp | head -1 | sed 's/.*://')"
 status=000
 for _ in $(seq 1 $(( ${VERIFY_WAIT_SECONDS:-20} * 2 ))); do
   status="$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://127.0.0.1:$host_port$health" || true)"
-  [ "$status" = "200" ] && break
+  [[ "$status" = "200" ]] && break
   docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null | grep -q true || break
   sleep 0.5
 done
 
-if [ "$status" = "200" ]; then
+if [[ "$status" = "200" ]]; then
   echo "PASS $name: GET $health -> 200 ($(curl -s -m 2 "http://127.0.0.1:$host_port$health" | head -c 80))"
 else
   echo "FAIL $name: GET $health -> $status" >&2

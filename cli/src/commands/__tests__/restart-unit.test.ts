@@ -277,7 +277,7 @@ describe("restart command unit tests", () => {
 
     expect(exitCode).toBe(1);
     expect(stderr).toContain('Resource "nope" not found in project.');
-    expect(stderr).toContain("Resources: api, local, web, unknown-service");
+    expect(stderr).toContain("Resources: api, local, unknown-service, web");
     expect(stderr).toContain("See the names with: flisk resources");
     expect(tilt.isTiltAvailable).not.toHaveBeenCalled();
     expect(tilt.runTilt).not.toHaveBeenCalled();
@@ -292,7 +292,7 @@ describe("restart command unit tests", () => {
       code: "UNKNOWN_RESOURCE",
       message: 'Resource "nope" not found in project.',
       suggestions: [
-        "Resources: api, local, web, unknown-service",
+        "Resources: api, local, unknown-service, web",
         "See the names with: flisk resources",
       ],
     });
@@ -344,6 +344,22 @@ describe("restart command unit tests", () => {
     expect(nativeRuntime.requestNativeRestart).toHaveBeenCalledWith("/workspace/myproject", "api", {
       waitMs: 60_000,
     });
+  });
+
+  it("reports a service outside the run with a start command and no previous logs", async () => {
+    discovery.createDiscoveryContext.mockReturnValue({
+      resources: [{ name: "api", config: { appName: "api", command: "node api.js" } }],
+    });
+    nativeRuntime.requestNativeRestart.mockResolvedValue({
+      state: "failed",
+      reason: '"api" is not part of this run',
+    });
+
+    const { stderr, exitCode } = await runRestart(["api"]);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("api was not started in this run");
+    expect(stderr).toContain("flisk down && flisk up --only api");
+    expect(stderr).not.toContain("did not come back");
   });
 
   it("returns the supervised restart with runtime: native in --json mode", async () => {

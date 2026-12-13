@@ -45,6 +45,28 @@ describe("collectAnswers", () => {
     expect(prompts.arrowSelect).not.toHaveBeenCalled();
   });
 
+  it("de-duplicates repeated --extras so each resource is planned once", async () => {
+    const answers = await collectAnswers(
+      "dupx",
+      { runtime: "docker", extras: "worker,worker" },
+      false,
+    );
+    expect(answers.extras).toEqual(["worker"]);
+  });
+
+  it("resolves entries before de-duplicating and reports each dropped repeat", async () => {
+    const onDuplicate = vi.fn();
+    const answers = await collectAnswers(
+      "dupx",
+      { runtime: "docker", extras: "worker, worker ,queue:nats,worker" },
+      false,
+      undefined,
+      onDuplicate,
+    );
+    expect(answers.extras).toEqual(["worker", "queue:nats"]);
+    expect(onDuplicate.mock.calls).toEqual([["worker"], ["worker"]]);
+  });
+
   it("--runtime docker alone switches the runtime without touching the parts", async () => {
     const answers = await collectAnswers("shop", { runtime: "docker" }, false);
     expect(answers.runtime).toBe("docker");

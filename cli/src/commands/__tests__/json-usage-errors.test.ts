@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parseEnvelope, runFlisk } from "../../test-support/index.js";
 
 type UsageError = { code: string; message: string; suggestions?: string[] };
+const helpHint = "Run flisk --help to see available commands.";
 
 /** Runs flisk and returns the single USAGE error of its stdout envelope. */
 function usageError(args: string[]): { status: number; stderr: string; error: UsageError } {
@@ -15,16 +16,16 @@ function usageError(args: string[]): { status: number; stderr: string; error: Us
   return { status: result.status, stderr: result.stderr, error: envelope.errors[0] as UsageError };
 }
 
-describe("usage errors with --json return the envelope on stdout (#4246)", () => {
-  it("an unknown command prints one envelope and exits 1 (#4533)", () => {
+describe("usage errors with --json return the envelope on stdout (#4246, #468)", () => {
+  it("an unknown command prints one envelope and exits 2", () => {
     const result = runFlisk(["nosuch", "--json"], { cwd: process.cwd() });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toBe("");
+    expect(result.status).toBe(2);
+    expect(result.stderr.trim()).toBe("Unknown command 'nosuch'");
     expect(result.stdout).toBe(
       `${JSON.stringify({
         schemaVersion: 1,
         data: null,
-        errors: [{ code: "USAGE", message: "error: unknown command 'nosuch'" }],
+        errors: [{ code: "USAGE", message: "Unknown command 'nosuch'", suggestions: [helpHint] }],
       })}\n`,
     );
     parseEnvelope(result.stdout);
@@ -32,34 +33,34 @@ describe("usage errors with --json return the envelope on stdout (#4246)", () =>
 
   it("an unknown command carries the did-you-mean hint as a suggestion", () => {
     const { status, stderr, error } = usageError(["nope", "--json"]);
-    expect(status).toBe(1);
-    expect(stderr).toBe("");
+    expect(status).toBe(2);
+    expect(stderr.trim()).toBe("Unknown command 'nope'");
     expect(error.code).toBe("USAGE");
-    expect(error.message).toBe("error: unknown command 'nope'");
-    expect(error.suggestions).toEqual(["Did you mean open?"]);
+    expect(error.message).toBe("Unknown command 'nope'");
+    expect(error.suggestions).toEqual(["Did you mean open?", helpHint]);
   });
 
   it("an unknown subcommand of a command group does the same", () => {
     const { status, error } = usageError(["config", "verifyx", "--json"]);
-    expect(status).toBe(1);
+    expect(status).toBe(2);
     expect(error.code).toBe("USAGE");
-    expect(error.message).toBe("error: unknown command 'verifyx'");
-    expect(error.suggestions).toEqual(["Did you mean verify?"]);
+    expect(error.message).toBe("Unknown command 'verifyx'");
+    expect(error.suggestions).toEqual(["Did you mean verify?", helpHint]);
   });
 
   it("a missing required argument", () => {
     const { status, stderr, error } = usageError(["config", "explain", "--json"]);
     expect(status).toBe(2);
-    expect(stderr).toBe("");
+    expect(stderr.trim()).toBe("Missing required argument 'file'");
     expect(error.code).toBe("USAGE");
-    expect(error.message).toBe("error: missing required argument 'file'");
-    expect(error.suggestions).toBeUndefined();
+    expect(error.message).toBe("Missing required argument 'file'");
+    expect(error.suggestions).toEqual([helpHint]);
   });
 
   it("an unknown option on a command without its own JSON routing", () => {
     const { status, error } = usageError(["doctor", "--json", "--bogus"]);
     expect(status).toBe(2);
-    expect(error.message).toBe("error: unknown option '--bogus'");
+    expect(error.message).toBe("Unknown option '--bogus'");
   });
 
   it("an unknown option exits 2 on the commands that report value errors with 2 (#4523)", () => {
@@ -71,16 +72,16 @@ describe("usage errors with --json return the envelope on stdout (#4246)", () =>
       const { status, error } = usageError(args);
       expect(status, args.join(" ")).toBe(2);
       expect(error.code).toBe("USAGE");
-      expect(error.message).toBe("error: unknown option '--bogus'");
+      expect(error.message).toBe("Unknown option '--bogus'");
     }
   });
 
   it("an unknown help target fails before parsing still uses the envelope", () => {
     const { status, stderr, error } = usageError(["help", "nope", "--json"]);
-    expect(status).toBe(1);
-    expect(stderr).toBe("");
+    expect(status).toBe(2);
+    expect(stderr.trim()).toBe("Unknown command 'nope'");
     expect(error.code).toBe("USAGE");
-    expect(error.message).toBe("error: unknown command 'nope'");
+    expect(error.message).toBe("Unknown command 'nope'");
   });
 
   it("an option whose value is missing", () => {
@@ -88,22 +89,47 @@ describe("usage errors with --json return the envelope on stdout (#4246)", () =>
     expect(status).toBe(2);
     expect(error.message).toContain("argument missing");
   });
+
+  it.each([["frobnicate"], ["config", "frob"], ["status", "--bogus"]].map((args) => ({ args })))(
+    "uses exit 2 in both modes for $args",
+    ({ args }) => {
+      expect(runFlisk(args, { cwd: process.cwd() }).status).toBe(2);
+      const json = usageError([...args, "--json"]);
+      expect(json.status).toBe(2);
+      expect(json.error.code).toBe("USAGE");
+      expect(json.error.suggestions).toContain(helpHint);
+    },
+  );
 });
 
-describe("usage errors without --json keep the plain text (#4246)", () => {
+describe("usage errors without --json (#4246, #469)", () => {
   it("an unknown command still prints the message and hint on stderr", () => {
     const result = runFlisk(["nope"], { cwd: process.cwd() });
     expect(result.status).toBe(2);
     expect(result.stdout).toBe("");
-    expect(result.stderr).toContain("error: unknown command 'nope'");
-    expect(result.stderr).toContain("(Did you mean open?)");
+    expect(result.stderr).toContain("Unknown command 'nope'");
+    expect(result.stderr).toContain("Did you mean `flisk open`?");
   });
 
   it("--json after -- belongs to the forwarded command, not to flisk", () => {
     const result = runFlisk(["nope", "--", "--json"], { cwd: process.cwd() });
     expect(result.status).toBe(2);
     expect(result.stdout).toBe("");
-    expect(result.stderr).toContain("error: unknown command 'nope'");
+    expect(result.stderr).toContain("Unknown command 'nope'");
+  });
+
+  it.each([
+    [["frobnicate"], "Unknown command 'frobnicate'", "flisk --help"],
+    [["statsu"], "Did you mean `flisk status`?", "flisk --help"],
+    [["config", "verifyx"], "Did you mean `flisk config verify`?", "flisk config --help"],
+    [["status", "--verbos"], "Did you mean --verbose?", "flisk status --help"],
+  ])("provides contextual help for %j", (args, message, help) => {
+    const result = runFlisk(args, { cwd: process.cwd() });
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain(message);
+    expect(result.stderr).toContain(help);
+    expect(result.stderr).not.toContain("error: unknown");
   });
 
   it("--help with --json still prints help and exits 0", () => {

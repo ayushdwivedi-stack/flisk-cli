@@ -1,7 +1,12 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
-import { applyLogCursor, type CursorLine, isValidCursor } from "../log-cursors.js";
+import {
+  applyLogCursor,
+  type CursorLine,
+  isOutOfRangeCursor,
+  isValidCursor,
+} from "../log-cursors.js";
 
 const line = (text: string, extra: Partial<CursorLine> = {}): CursorLine => ({
   time: null,
@@ -98,6 +103,14 @@ describe("isValidCursor", () => {
     expect(isValidCursor("1763500000000000")).toBe(true);
     for (const bad of ["-1", "1.5", "", "abc", " 1", "1e3", "9007199254740992"]) {
       expect(isValidCursor(bad)).toBe(false);
+    }
+  });
+
+  it("distinguishes out-of-range integer cursors from other invalid values", () => {
+    expect(isOutOfRangeCursor("9999999999999999")).toBe(true);
+    expect(isOutOfRangeCursor(String(Number.MAX_SAFE_INTEGER + 1))).toBe(true);
+    for (const notOutOfRange of ["0", "1763500000000000", "-1", "1.5", "abc", ""]) {
+      expect(isOutOfRangeCursor(notOutOfRange)).toBe(false);
     }
   });
 });

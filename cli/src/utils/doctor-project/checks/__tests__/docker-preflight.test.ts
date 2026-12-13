@@ -147,7 +147,7 @@ describe("checkFrontendDockerPreflight", () => {
 
     const result = checkFrontendDockerPreflight();
 
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toBe("No frontend services to check");
   });
@@ -163,7 +163,8 @@ describe("checkFrontendDockerPreflight", () => {
 
     const result = checkFrontendDockerPreflight();
 
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBeNull();
+    expect(result.isSkipped).toBe(true);
     expect(result.message ?? "").not.toContain("no public/ folder");
   });
 
@@ -182,7 +183,8 @@ describe("checkFrontendDockerPreflight", () => {
 
     const result = checkFrontendDockerPreflight();
 
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBeNull();
+    expect(result.isSkipped).toBe(true);
     expect(result.message ?? "").not.toContain("no public/ folder");
   });
 

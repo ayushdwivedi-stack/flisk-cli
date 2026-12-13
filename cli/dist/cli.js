@@ -5,7 +5,7 @@ import "./utils/env-compat-init.js";
 import "./utils/engine-env-init.js";
 import pkg from "../package.json" with { type: "json" };
 import { runDemoBootstrap } from "./boot/demo.js";
-import { checkHelpGates, checkRootOptionGates } from "./boot/error-gate.js";
+import { checkHelpGates } from "./boot/error-gate.js";
 import { runFirstRunMigration } from "./boot/first-run.js";
 import { buildProgram } from "./boot/program.js";
 import { COMMAND_SPECS } from "./commands/command-specs.generated.js";
@@ -32,8 +32,7 @@ let code = await runFirstRunMigration(process.argv);
 if (code === undefined) {
     const rootOptions = parseDemoRootOptions(process.argv);
     code =
-        checkRootOptionGates(rootOptions) ??
-            (await runDemoBootstrap({ argv: process.argv, rootOptions, version: pkg.version })) ??
+        (await runDemoBootstrap({ argv: process.argv, rootOptions, version: pkg.version })) ??
             checkHelpGates(process.argv, program);
 }
 if (code !== undefined)

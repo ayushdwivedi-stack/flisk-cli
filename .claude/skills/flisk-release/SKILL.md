@@ -19,7 +19,7 @@ Workflows (IDs are stable, names have emoji, so use the file name):
 | `release-candidate.yml` | Packs the CLI, runs quickstart (Q1-Q4) and every release-blocking resource-type suite on that tarball, the longest suites first. Runs only on `release/*` branches and `rc-*` tags. ~5 min. With `-f release=true` it also dispatches `release-binaries.yml` on its own branch once every candidate job has passed (after `gate`), so a failed candidate starts no release. |
 | `release-binaries.yml` | `build` → `windows-binary` → `publish` (gate, binaries to `flisk-sh/releases`, npm, signing, bump or tag) → `publish-github-packages` and `publish-image`. The MCP Registry listing is `publish-mcp-registry.yml`, started when the release run completes; repair it with `gh workflow run publish-mcp-registry.yml -f version=<version>`. ~6 min. |
 | `sign-release.yml` | Signs an already published version after the fact. |
-| `publish-existing-npm-to-github-packages.yml` | Backfills GitHub Packages for a version already on npm. |
+| `publish-existing-npm-to-github-packages.yml` | Parked in `.github/workflows-disabled/`. Restore it through a maintainer PR for a one-off backfill. |
 
 ## 1. Check the state before touching anything
 
@@ -103,7 +103,7 @@ Repairs, all without a new release:
   3. Release: if `gh release view v$V -R flisk-sh/flisk` fails, there is none. Create an empty draft (`gh release create v$V -R flisk-sh/flisk --draft --latest=false --title v$V --notes "Signed checksums for flisk $V."`) and run `sign-release.yml` (next item).
   4. Publish only once the draft has `checksums.txt` and `checksums.txt.sigstore.json`: `gh release edit v$V -R flisk-sh/flisk --tag v$V --draft=false --latest=false`. Never publish an unsigned release.
 - **Signature missing:** `gh workflow run sign-release.yml -f version=$V`. It attaches `checksums.txt` and its signature to both releases.
-- **GitHub Packages missing:** `gh workflow run publish-existing-npm-to-github-packages.yml -f version=$V`.
+- **GitHub Packages missing:** Follow [Backfill GitHub Packages](../../../docs/releasing.md#backfill-github-packages). Restore the parked workflow through a maintainer PR, run it after the PR merges to the default branch, and park it again after verification.
 - **No unscoped `flisk` on npm:** expected. npm rejects the name as too similar to `plist` (`E403`), so the release no longer publishes it (`docs/releasing.md#unscoped-npm-package-flisk`).
 
 ## 7. Report and improve

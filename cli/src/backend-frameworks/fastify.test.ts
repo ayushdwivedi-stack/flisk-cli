@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: the expected startup logs are template literals with ${port} placeholders
 import { describe, expect, it } from "vitest";
 import { portFromEnv } from "../utils/generated-port.js";
 import { fastifyBackendProvider, getFastifyIndexTemplate } from "./fastify.js";
@@ -53,10 +54,10 @@ describe("getFastifyIndexTemplate", () => {
 
   it("logs startup confirmation and health check URL", () => {
     expect(template).toContain(
-      "console.log('\\n🚀 inventory-service running on http://localhost:' + port);",
+      "console.log(`\\n🚀 inventory-service running on http://localhost:${port}`);",
     );
     expect(template).toContain(
-      "console.log('📊 Health check: http://localhost:' + port + '/health\\n');",
+      "console.log(`📊 Health check: http://localhost:${port}/health\\n`);",
     );
   });
 });

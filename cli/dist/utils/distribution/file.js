@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { FliskError } from "../errors.js";
 import { CHANNEL_STATUSES, CHANNELS, DISTRIBUTION_FILE, } from "./channels.js";
-import { channelsForResource } from "./tools.js";
+import { channelsForResource, isInfrastructureResource } from "./tools.js";
 /** Reads distribution.json, or null when the project has none. Throws a FliskError when it is malformed. */
 export function readDistributionFile(projectRoot) {
     const file = path.join(projectRoot, DISTRIBUTION_FILE);
@@ -81,10 +81,15 @@ export function mergeDistribution(existing, resources) {
         .map((k) => [k, apps[k]]));
     return { ...existing, schemaVersion: 1, apps: sorted };
 }
-/** The initial distribution.json for these resources: only channels that fit each resource's type. */
+/**
+ * The initial distribution.json for these resources: only channels that fit each resource's type.
+ * Infrastructure (databases and caches) gets no app entry, since it has nothing to list.
+ */
 export function createInitialDistribution(resources) {
     const apps = {};
     for (const resource of [...resources].sort((a, b) => a.name.localeCompare(b.name))) {
+        if (isInfrastructureResource(resource))
+            continue;
         const channels = {};
         for (const channel of channelsForResource(resource)) {
             channels[channel.id] = { status: "todo" };

@@ -19,6 +19,7 @@ import {
   selectConfiguredRepos,
   validateRepoDir,
 } from "../utils/project-repos.js";
+import { addProjectOption } from "../utils/project-resolution.js";
 
 /** Shared empty-state message when `.flisk/project.json` has no `repos` entries. */
 const NO_REPOS_CONFIGURED_MESSAGE = "No external repositories configured in .flisk/project.json.";
@@ -54,7 +55,7 @@ function printPlan(plan: RepoClonePlanEntry[]): void {
   }
 }
 
-export const reposCommand = new Command("repos").description(
+export const reposCommand = addProjectOption(new Command("repos"), "repos").description(
   "List or clone the Git repositories configured in .flisk/project.json",
 );
 
@@ -62,6 +63,7 @@ reposCommand
   .command("list")
   .description("List configured repositories without cloning")
   .option("--json", "Print one JSON report")
+  .addHelpText("after", "\nExamples:\n  flisk repos list\n  flisk repos list --json")
   .action((options) => {
     try {
       const root = findProjectRoot();

@@ -2,7 +2,8 @@
 const ROOT_OPTIONS = [
     { flags: "--verbose", description: "" },
     { flags: "--template <name>", description: "" },
-    { flags: "--project <dir>", description: "" },
+    { flags: "--dir <path>", description: "" },
+    { flags: "--project <path>", description: "" },
 ];
 /** What consumes the rest of argv once the first operand is not a known subcommand. */
 const DEAD_END = { options: [], subcommands: [], acceptsVerbose: false };

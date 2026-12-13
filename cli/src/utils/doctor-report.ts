@@ -5,9 +5,16 @@ import type { HostInfo } from "./agent-host.js";
 import type { ColimaDiskReport } from "./colima-disk.js";
 import { CONTAINER_RUNTIME_CHECK } from "./constants.js";
 import type { DockerBuildCacheReport, DockerUsageReport } from "./docker-build-cache.js";
+import { normalizeCheckResult } from "./doctor-check-result.js";
 import { type RankedFix, rankDoctorFixes } from "./doctor-fix-first.js";
 import type { DoctorCheckFn, DoctorCheckProgress } from "./doctor-runner.js";
-import { SCHEMA_VERSION } from "./machine-output.js";
+
+/**
+ * Doctor `--json` envelope version. Bumped from 1 to 2 when skipped checks stopped
+ * reporting `didPass: true` (they now use `didPass: null` and `status: "skipped"`).
+ * Other CLI `--json` commands still use `SCHEMA_VERSION` from machine-output.
+ */
+export const DOCTOR_SCHEMA_VERSION = 2 as const;
 
 export interface DoctorError {
   code: "USAGE" | "INTERNAL" | "ENV_UNREADABLE";
@@ -21,7 +28,7 @@ export interface DoctorSummary {
 }
 
 export interface DoctorReport {
-  schemaVersion: typeof SCHEMA_VERSION;
+  schemaVersion: typeof DOCTOR_SCHEMA_VERSION;
   data: {
     ready: boolean;
     inProject: boolean;
@@ -114,7 +121,8 @@ export async function collectDoctorChecks(
 
 function containerRuntimeReachable(checks: CheckResult[]): boolean | null {
   const runtime = checks.find((check) => check.name === CONTAINER_RUNTIME_CHECK);
-  return runtime ? runtime.didPass : null;
+  if (!runtime || runtime.isSkipped || runtime.didPass === null) return null;
+  return runtime.didPass;
 }
 
 /**
@@ -122,13 +130,13 @@ function containerRuntimeReachable(checks: CheckResult[]): boolean | null {
  * from reading placeholder values (`inProject: false`, `checks: []`) as measurements, the same shape `logs` uses.
  */
 export interface DoctorUsageReport {
-  schemaVersion: typeof SCHEMA_VERSION;
+  schemaVersion: typeof DOCTOR_SCHEMA_VERSION;
   data: null;
   errors: DoctorError[];
 }
 
 export function createDoctorUsageReport(errors: DoctorError[]): DoctorUsageReport {
-  return { schemaVersion: SCHEMA_VERSION, data: null, errors };
+  return { schemaVersion: DOCTOR_SCHEMA_VERSION, data: null, errors };
 }
 
 /** Produce the same readiness decision for human and machine consumers. */
@@ -143,7 +151,13 @@ export function createDoctorReport(
   commit?: string | null,
   options?: { problemsOnly?: boolean },
 ): DoctorReport {
+  // Rank fixes before normalizing: an advisory warning that did not pass still
+  // has a fix worth listing in fixFirst (#714).
   const fixFirst = rankDoctorFixes(checks);
+  // Every non-skipped warning reports didPass: true so warnings share one encoding (#697).
+  checks = checks.map((check) =>
+    check.isWarning && !check.isSkipped ? { ...check, didPass: true } : check,
+  );
   const warnings = checks.filter((check) => check.isWarning).map((check) => check.message);
   const observedOwner = checks.find((check) => check.observed !== undefined)?.observed;
   const dockerBuildCacheCheck = checks.find((check) => check.name === "Docker Build Cache") as
@@ -163,7 +177,7 @@ export function createDoctorReport(
     let skipped = 0;
     let failed = 0;
     for (const check of checks) {
-      if (check.isSkipped) {
+      if (check.isSkipped || check.didPass === null) {
         skipped++;
       } else if (check.didPass) {
         passed++;
@@ -175,17 +189,20 @@ export function createDoctorReport(
   }
 
   const reportedChecks = options?.problemsOnly
-    ? checks.filter((check) => !check.didPass && !check.isSkipped)
+    ? checks.filter((check) => check.didPass === false && !check.isSkipped)
     : checks;
 
   return {
-    schemaVersion: SCHEMA_VERSION,
+    schemaVersion: DOCTOR_SCHEMA_VERSION,
     data: {
       ready:
         errors.length === 0 &&
-        checks.every((check) => check.didPass || check.isSkipped || check.isWarning),
+        checks.every(
+          (check) =>
+            check.didPass !== false || Boolean(check.isSkipped) || Boolean(check.isWarning),
+        ),
       inProject,
-      checks: reportedChecks.map((check) => ({ durationMs: 0, ...check })),
+      checks: reportedChecks.map((check) => ({ durationMs: 0, ...normalizeCheckResult(check) })),
       ...(summary ? { summary } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
       ...(capabilities ? { capabilities } : {}),
@@ -257,7 +274,7 @@ export function summarizeDoctorFix(
   // checks, so a check that still fails afterwards is manual work.
   const covered = new Set(repairs.filter((a) => a.status === "planned").map((a) => a.check));
   const needsActionCount = results.filter(
-    (c) => !c.didPass && !c.isSkipped && !c.isWarning && !covered.has(c.name),
+    (c) => c.didPass === false && !c.isSkipped && !c.isWarning && !covered.has(c.name),
   ).length;
   return { repairableCount: repairs.length, needsActionCount };
 }

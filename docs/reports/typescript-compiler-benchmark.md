@@ -81,7 +81,7 @@ every compiler, with 0 failed runs.
 
 ## 5b. CI results (GitHub-hosted runners, separate from the local table)
 
-Source: workflow run [41933526148](https://github.com/flisk-sh/flisk/actions/runs/41933526148) (artifacts
+Source: workflow run `41933526148` (historical flisk-sh/flisk reference) (artifacts
 `ts-compiler-benchmark-Linux-41933526148` and `-macOS-41933526148`, kept 90 days; that run used Node 24.22.1 and Bun 1.4.4,
 the workflow now pins Node 22). Each job: 5 warm runs plus 1 cold run per compiler and scenario, compiler order shuffled
 per round, 0 failed runs, same compiler versions as §2. **The three environments are different machines. Do not rank

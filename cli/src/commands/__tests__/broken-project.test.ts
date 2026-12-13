@@ -26,6 +26,37 @@ interface DoctorCheck {
 }
 
 describe("broken project: bad service.json", () => {
+  it("reports skipped manifests and exits 1 from resources, status and up", () => {
+    const root = createTempProject({
+      resources: {
+        "app/web": { appType: "frontend", stack: "app", command: "node server.js", port: 3000 },
+      },
+      files: {
+        "services/app/web/server.js": "",
+        "services/app/broken/service.json": '{"appName":"broken",',
+      },
+    });
+    const commands = [["resources"], ["status"], ["up", "--dry-run"]];
+    const warnings = [];
+    for (const args of commands) {
+      const text = runFlisk(args, { cwd: root });
+      expect(text.status, args.join(" ")).toBe(1);
+      const warning = text.stderr.split(/\r?\n/).find((line) => line.includes("skipped "));
+      expect(warning?.replaceAll("\\", "/")).toContain("services/app/broken/service.json");
+      warnings.push(warning);
+
+      const json = runFlisk([...args, "--json"], { cwd: root });
+      expect(json.status, args.join(" ")).toBe(1);
+      expect(JSON.parse(json.stdout).data.skipped).toEqual([
+        {
+          file: "services/app/broken/service.json",
+          reason: expect.stringMatching(/^invalid JSON/),
+        },
+      ]);
+    }
+    expect(new Set(warnings).size).toBe(1);
+  });
+
   it("refuses flisk up before startup and leaves no generated stack behind", () => {
     // A truncated service.json, next to a valid one: the whole run must stop before anything is generated.
     const root = createTempProject({

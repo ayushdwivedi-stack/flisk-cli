@@ -1,13 +1,13 @@
-<div align="center">
+<div align="center"><a id="readme-top"></a>
 
-<img src="https://raw.githubusercontent.com/flisk-sh/.github/main/profile/header-flisk.svg" alt="Flisk: your whole stack, running locally with one command." width="100%">
+<img src="docs/images/banner.png" alt="Flisk: your whole stack, running locally with one command." width="100%">
 
 # Flisk: local development for multi-service apps, started with one command
 
 [![Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2FqMu5Xn8Kaq%3Fwith_counts%3Dtrue&query=%24%5B%27approximate_presence_count%27%2C%27approximate_member_count%27%5D&label=Discord&suffix=%20(online%2C%20total)&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/qMu5Xn8Kaq)
-[![npm version](https://img.shields.io/npm/v/@flisk-sh/flisk.svg?style=flat&color=blue)](https://www.npmjs.com/package/@flisk-sh/flisk) [![npm weekly downloads](https://img.shields.io/npm/dw/@flisk-sh/flisk?style=flat&color=blue)](https://www.npmjs.com/package/@flisk-sh/flisk) [![GitHub stars](https://img.shields.io/github/stars/flisk-sh/flisk?style=flat&logo=github)](https://github.com/flisk-sh/flisk-cli/stargazers) [![README score](https://readme.flisk.si/badge/flisk-sh/flisk.svg)](https://readme.flisk.si/flisk-sh/flisk) [![AI search score](https://citable.flisk.si/badge/flisk.sh.svg)](https://citable.flisk.si/flisk.sh) [![Help us explore more](https://img.shields.io/badge/help_us-explore_more-ea4aaa?style=flat&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/flisk-sh)
+[![npm version](https://img.shields.io/npm/v/@flisk-sh/flisk.svg?style=flat&color=blue)](https://www.npmjs.com/package/@flisk-sh/flisk) [![npm weekly downloads](https://img.shields.io/npm/dw/@flisk-sh/flisk?style=flat&color=blue)](https://www.npmjs.com/package/@flisk-sh/flisk) [![GitHub stars](https://img.shields.io/github/stars/flisk-sh/flisk-cli?style=flat&logo=github)](https://github.com/flisk-sh/flisk-cli) [![README score](https://readme.flisk.si/badge/flisk-sh/flisk-cli.svg)](https://readme.flisk.si/flisk-sh/flisk-cli) [![Help us explore more](https://img.shields.io/badge/help_us-explore_more-ea4aaa?style=flat&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/flisk-sh)
 
-<sub>MIT · no telemetry · [releases signed with Sigstore, and how to check one](docs/security.md#releases) · [what Flisk does not do](docs/scope.md) · [security notes](docs/security.md) · [support terms](.github/SUPPORT.md) · [maintainers](docs/project/MAINTAINERS.md) · [due diligence](docs/project/TRUST.md)</sub>
+<sub>MIT ([license boundary](docs/project/GOVERNANCE.md#license-boundary-and-donation-scope)) · no telemetry · [releases signed with Sigstore, and how to check one](docs/security.md#releases) · [what Flisk does not do](docs/scope.md) · [security notes](docs/security.md) · [support terms](.github/SUPPORT.md) · [governance](docs/project/GOVERNANCE.md) · [maintainers](docs/project/MAINTAINERS.md) · [adopters](docs/project/ADOPTERS.md) · [due diligence](docs/project/TRUST.md)</sub>
 
 **[What is Flisk?](#what-is-flisk) · [Key features](#key-features) · [Quick start](#quick-start) · [Commands](#commands) · [Configuration](#configuration) · [With your AI agent](#use-flisk-with-your-ai-agent) · [FAQ](#faq) · [Docs](#docs)**
 
@@ -18,22 +18,53 @@
 </div>
 
 <p align="center">
-<img src="docs/assets/ecosystem.svg" alt="The Flisk ecosystem: bring an app (Rust, Go, Python, TypeScript, JVM, Ruby, PHP) from a Compose file, a Tiltfile, a Dockerfile or any image; flisk up runs 77 building blocks: 5 languages, 10 web frameworks, 10 API frameworks, 10 resource types, 8 data and AI services, 25 MCP tools and 11 starter projects; export writes render.yaml or wrangler.toml; a radar watches every running part" width="100%" />
+<img src="docs/assets/ecosystem.svg" alt="The Flisk ecosystem: bring an app (Rust, Go, Python, TypeScript, JVM, Ruby, PHP) from a Compose file, a Tiltfile, a Dockerfile or any image; flisk up runs 91 building blocks: 5 languages, 10 web frameworks, 10 API frameworks, 13 resource types, 11 data and AI services, 25 MCP tools and 17 starter projects; export writes render.yaml or wrangler.toml; a radar watches every running part" width="100%" />
 </p>
 
 ## What is Flisk?
 
-Flisk is a command-line tool for local development. It runs every part of your app (API, website, workers, AI agents, database) on your computer with one command. Docker is optional: a small app runs as plain local processes, and a bigger one gets containers, one address in front of every part and live reload on Docker and Tilt. Have a `docker-compose.yml`? `flisk import` reads it. Otherwise describe each part in a small `service.json`; for the Docker path Flisk writes the Dockerfiles, the Compose file and the Tiltfile from it, and keeps them in sync. An MCP server lets your AI agent run it too. It does not deploy: production stays with your own tools.
+Flisk is a command-line tool for local development. It runs your whole multi-service app locally with one command: every part (API, website, workers, AI agents, database) on your computer. Docker is optional: a small app runs as plain local processes, and a bigger one gets containers, one address in front of every part and live reload on Docker and Tilt. Have a `docker-compose.yml`? `flisk import` reads it. Otherwise describe each part in a small `service.json`; for the Docker path Flisk writes the Dockerfiles, the Compose file and the Tiltfile from it, and keeps them in sync. An MCP server lets Claude Code, Cursor and Codex start it, read its logs and fix it. It is free and MIT-licensed. It does not deploy: production stays with your own tools.
 
 Try it first. One command, nothing to install except Node.js 22.12+, and no Docker needed:
 
 ```bash
-npx @flisk-sh/flisk@latest demo
+npx @flisk-sh/flisk demo
 ```
 
 With Docker running and Tilt installed, that starts the full restaurant demo: six services, Postgres, one gateway and live reload. Without them (or on native Windows), it starts a small menu app as two local processes in about a second and opens it in your browser. You should see the menu at `http://localhost:3000`, with its API answering at `http://localhost:4000/api/menu`. `flisk down` in the demo folder stops either one.
 
 On Windows, the full app runs in Ubuntu on WSL2: follow [Start here on Windows](docs/start-here-on-windows.md).
+
+Prefer to install it once? Run `npm install -g @flisk-sh/flisk`, then use `flisk` instead of `npx @flisk-sh/flisk@latest`.
+
+<details>
+<summary><kbd>Table of contents</kbd></summary>
+
+- [What is Flisk?](#what-is-flisk)
+- [See it run](#see-it-run)
+- [Key features](#key-features)
+- [Use Flisk with your AI agent](#use-flisk-with-your-ai-agent)
+- [Prerequisites](#prerequisites-install-once)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+  - [Pick how to start](#pick-how-to-start)
+  - [Verify it works](#verify-it-works)
+  - [What Flisk writes for you](#what-flisk-writes-for-you)
+- [Commands](#commands)
+- [Configuration](#configuration)
+- [How Flisk works](#how-flisk-works)
+- [Why Flisk CLI?](#why-flisk-cli)
+- [Examples](#examples)
+- [When not to use Flisk](#when-not-to-use-flisk)
+- [Requirements and support](#requirements-and-support)
+- [Roadmap](#roadmap)
+- [License matrix](#license-matrix)
+- [FAQ](#faq)
+- [Docs](#docs)
+- [Community](#community)
+- [Contributing and license](#contributing-and-license)
+
+</details>
 
 Want to choose your own stack? Answer a few questions with the arrow keys and Enter, and Flisk writes a project that runs:
 
@@ -94,9 +125,29 @@ flisk up
 
 **On Windows:** a Compose app runs its services as containers, so do both steps inside Ubuntu on WSL2, not in PowerShell. Clone the app into your Ubuntu home folder (`~/`, not `/mnt/c` or `D:\`), turn on Docker Desktop's WSL integration for Ubuntu, and install Node and Tilt in Ubuntu: [Start here on Windows](docs/start-here-on-windows.md).
 
-<sub>A plain Compose app (a Node API and Postgres) answered through Flisk's router **49 s after `flisk import`** on a clean Ubuntu CI runner, images pulled and built from scratch, install not counted ([run](https://github.com/flisk-sh/flisk-cli/actions/runs/40660606705), [claims](docs/claims.md)). CI repeats it on every pull request.</sub>
+<sub>A plain Compose app (a Node API and Postgres) answered through Flisk's router **49 s after `flisk import`** on a clean Ubuntu CI runner, images pulled and built from scratch, install not counted ([measurement and caveats](docs/claims.md)).</sub>
 
 **Rather ask your AI helper?** It runs these commands for you: [copy a prompt](#use-flisk-with-your-ai-agent). **Never written code?** [Start here](docs/start/first-time.md), step by step · [Words you'll see](docs/start/words.md)
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
+
+## See it run
+
+Three real captures from `flisk` 1.4.79, run without Docker so anyone can repeat them. The demo page is `http://localhost:3000`; the outputs are copied from the terminal.
+
+### 1. Start
+
+![One command, no Docker needed: flisk demo starts two local processes and prints their URLs](docs/images/feature-1.png)
+
+### 2. Check
+
+![flisk status and flisk doctor report two healthy services and a passing doctor run](docs/images/feature-2.png)
+
+### 3. Hand it to your agent
+
+![flisk mcp serves 25 tools over stdio](docs/images/feature-3.png)
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## Key features
 
@@ -111,11 +162,29 @@ flisk up
 - **Quick to start.** With warm image layers, a one-backend stack is healthy in 12.8 to 13.8 seconds ([timing notes](docs/benchmarks/quickstart-timing.md)). An 8-service stack settles in 32 to 42 seconds warm and about 4.5 minutes on its first cold build ([benchmark](docs/benchmarks/results/tdk-up-warm-start-2026-10-11/summary.md)).
 - **Free core.** The CLI is MIT and needs no key to run `flisk up`; Premium extras are optional ([license matrix](#license-matrix)).
 
+> [!IMPORTANT]
+>
+> **Star us** to get every release as it ships ⭐️
+
+[![Star flisk-cli on GitHub](docs/images/star.png)](https://github.com/flisk-sh/flisk-cli/stargazers)
+
+<details>
+  <summary><kbd>Star History</kbd></summary>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=flisk-sh%2Fflisk-cli&theme=dark&type=Date">
+    <img width="100%" src="https://api.star-history.com/svg?repos=flisk-sh%2Fflisk-cli&type=Date">
+  </picture>
+</details>
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
+
 ## Is Flisk right for your team?
 
 <!-- fit · generated by scripts/docs/fit.mjs; edit the generator, not this section -->
 Not sure Flisk fits? [Answer three questions](docs/fit/node-compose-5-plus.md) for a plain-English score and the reasons behind it, or use the [calculator on flisk.sh](https://flisk.sh/fit/).
 <!-- /fit -->
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## Trusted by
 
@@ -124,6 +193,8 @@ Not sure Flisk fits? [Answer three questions](docs/fit/node-compose-5-plus.md) f
 </table>
 
 <p align="center"><sub>Teams that run <code>flisk up</code> on their own code, listed with their consent. <a href="docs/project/ADOPTERS.md">See all adopters</a> or <a href="https://github.com/flisk-sh/flisk-cli/issues/new?template=we-use-flisk.yml">add yours</a>.</sub></p>
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## Use Flisk with your AI agent
 
@@ -223,6 +294,8 @@ flisk up shop
 
 Agents get durable checkpoint volumes that survive `flisk down`, sticky session routing via `x-session-id`, graceful SIGTERM drain during hot reloads, a Docker health check on `/health`, and application-level readiness checks on `/ready`. See the [AI agents guide](docs/agents/ai-agents.md) and [honest comparison with agent frameworks](docs/compare-honest.md#ai-agent-frameworks-and-workflow-engines-libfx-langgraph-mastra-vercel-workflows-temporal).
 
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
+
 ## Prerequisites (install once)
 
 | Tool | Version | Install | Needed for |
@@ -234,6 +307,9 @@ Agents get durable checkpoint volumes that survive `flisk down`, sticky session 
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | Bun install (`bun add -g @flisk-sh/flisk`), or generated JavaScript services |
 
 > **Two ways to run.** A project whose services each declare a `command` runs them as local processes: you need only Flisk and your app's runtime ([simplest path](docs/start/simplest.md)). A database, one gateway URL for every service, or the same container you deploy need [Docker](docs/start/words.md#docker) and Tilt. `flisk doctor` checks only what your project uses.
+
+<details>
+<summary><b>Set up your machine: macOS, Ubuntu, Windows (WSL2) or Omarchy</b></summary>
 
 Set up your machine. Pick your system:
 
@@ -268,6 +344,10 @@ flisk doctor
 </table>
 <!-- /tabs:setup -->
 
+</details>
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
+
 ## Installation
 
 Install the CLI with npm, with Bun, as a prebuilt binary that needs no Node.js or Bun, or run it from its container image:
@@ -296,6 +376,8 @@ Update later with `flisk upgrade` (or its alias `flisk update`), or `npm install
 > [`@flisk-sh/flisk`](https://www.npmjs.com/package/@flisk-sh/flisk) npm package, or the
 > [official website](https://flisk.sh/). Follow the installation links from these official sources.
 > A similar repository name or copied README does not establish that a download is official.
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## Quick start
 
@@ -397,6 +479,9 @@ Set `FLISK_DEBUG=1` before running `flisk up --verbose` to include Starlark debu
 
 ### What Flisk writes for you
 
+<details>
+<summary><b>The files Flisk generates for the two-service shop</b></summary>
+
 You write one `service.json` per service. For the two-service shop above, Flisk writes the rest at three levels: the project, the stack, and each service.
 
 ```text
@@ -496,7 +581,13 @@ A stack with a database migrator also gets `docker-compose.migrator.autogenerate
 
 You never write an nginx config, a Dockerfile, a Compose file, or Traefik labels for this stack. `flisk up` regenerates these files when `service.json` changes and refuses to start if one was edited by hand. Python, Go, and Rust services, and optional features such as Playwright, get their own sets; the [generated-files guide](docs/generated-files.md) lists them and explains the drift checks.
 
+</details>
+
+
+
 See [how Flisk compares to alternative dev tools](docs/comparison.md), [how Flisk CLI works alongside Helm](https://flisk.sh/docs/with-helm/), the [service schema](runtime/engine/schemas/service-schema.json), and the [project configuration schema](runtime/engine/schemas/project-schema.json).
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## Commands
 
@@ -522,13 +613,15 @@ The commands you will use every day:
 | Report which CLI you ran | Prints the installed version, with build commit and JSON options | [`flisk version`](docs/cheat-sheet.md#flisk-version-alias-v) |
 | Plan an app's listing | Prints the Zachman board, a listing kit or the channel grid from local files | [`flisk distribute`](docs/cheat-sheet.md#flisk-distribute) |
 
-Commands take `--help`, and `--json` prints one JSON object for scripts and agents ([machine-readable output](docs/reference/machine-readable-cli.md)). The same actions are MCP tools through `flisk mcp`. Every command and flag: [cheat sheet](docs/cheat-sheet.md).
+Commands take `--help`, and `--json` prints one JSON object for scripts and agents ([machine-readable output](docs/reference/machine-readable-cli.md)). The same actions are MCP tools through `flisk mcp`. See the [cheat sheet](docs/cheat-sheet.md) for command examples and commonly used flags.
 
 Flisk works with:
 
 * **Runtimes & Frameworks:** Bun, Node, Python, Go, Rust, React, Vue, Svelte, Elysia, Fastify, NestJS
 * **Databases & Tooling:** Prisma, Drizzle, Atlas, Dbmate
 * **Messaging & Gateway:** NATS, Traefik
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## Configuration
 
@@ -552,6 +645,8 @@ Flisk selects host ports from bounded fallback ranges for HTTP, HTTPS, and Postg
 
 Editor autocomplete and validation for both JSON files: [configuration and editor schemas](docs/configuration.md).
 
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
+
 ## How Flisk works
 
 1. **Describe each service** in a `service.json` next to its code.
@@ -561,6 +656,9 @@ Editor autocomplete and validation for both JSON files: [configuration and edito
 ### Everything is wired together, and stays in sync
 
 You do not connect services by hand. Flisk derives each connection from the same `service.json` files and regenerates it when they change.
+
+<details>
+<summary><b>What Flisk updates when you change something</b></summary>
 
 | When you... | Flisk updates |
 | --- | --- |
@@ -572,7 +670,11 @@ You do not connect services by hand. Flisk derives each connection from the same
 | Run on a project with an older or missing `.env` | Missing secrets such as `JWT_SECRET` are generated without overwriting your values. |
 | Declare `dependsOn` | Services start in health-checked order. |
 
+</details>
+
 See [how `flisk up` works](docs/how-flisk-up-works.md) for the full startup sequence.
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## Why Flisk CLI?
 
@@ -583,6 +685,9 @@ How Flisk compares, in 10 categories with two tools each. Pick a tab:
 <tr><td><a href="docs/compare/compose-tilt.md"><img src="docs/assets/tabs/compare/compose-tilt-selected.b6430755.svg" alt="Compose &amp; Tilt (selected)" width="159" height="48" align="top"></a><a href="docs/compare/kubernetes-dev.md"><img src="docs/assets/tabs/compare/kubernetes-dev.dfa5f16f.svg" alt="Kubernetes loops" width="175" height="48" align="top"></a><a href="docs/compare/local-kubernetes.md"><img src="docs/assets/tabs/compare/local-kubernetes.c6d934bd.svg" alt="Local clusters" width="151" height="48" align="top"></a><a href="docs/compare/process-runners.md"><img src="docs/assets/tabs/compare/process-runners.b6681417.svg" alt="Process runners" width="167" height="48" align="top"></a><a href="docs/compare/dev-environments.md"><img src="docs/assets/tabs/compare/dev-environments.552b3b67.svg" alt="Dev environments" width="178" height="48" align="top"></a><a href="docs/compare/cloud-workspaces.md"><img src="docs/assets/tabs/compare/cloud-workspaces.59ad3b90.svg" alt="Cloud workspaces" width="180" height="48" align="top"></a><a href="docs/compare/app-frameworks.md"><img src="docs/assets/tabs/compare/app-frameworks.6a800f81.svg" alt="App frameworks" width="166" height="48" align="top"></a><a href="docs/compare/monorepo-tools.md"><img src="docs/assets/tabs/compare/monorepo-tools.3bd97380.svg" alt="Monorepo tools" width="161" height="48" align="top"></a><a href="docs/compare/cluster-bridges.md"><img src="docs/assets/tabs/compare/cluster-bridges.5987c7b4.svg" alt="Cluster bridges" width="159" height="48" align="top"></a><a href="docs/compare/ai-agents.md"><img src="docs/assets/tabs/compare/ai-agents.13e8fbd8.svg" alt="AI agents" width="120" height="48" align="top"></a><a href="docs/compare/compose-tilt.md"><img src="docs/assets/tabs/compare/count.8b0f72b7.svg" alt="10 comparisons" width="124" height="48" align="top"></a></td></tr>
 </table>
 <!-- /tabs:compare -->
+
+<details>
+<summary><b>Compare Flisk with Docker Compose and Tilt</b></summary>
 
 Docker Compose and Tilt are tools developers use to start the parts of an app on their computer. Compose runs [containers](docs/start/words.md#container) from a YAML settings file you write. [Tilt](docs/start/words.md#tilt) watches your files and live-updates the running app as you save them, from a Tiltfile you write. Flisk writes both files for you from one small `service.json` per service (per part of your app), then runs Tilt.
 
@@ -604,6 +709,10 @@ Docker Compose and Tilt are tools developers use to start the parts of an app on
 
 See the [detailed tool comparison](docs/comparison.md) for architectural tradeoffs, when each tool is the better choice, and migration workflows.
 
+</details>
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
+
 ## Examples
 
 Runnable examples show Flisk on real stacks. Start with the smallest one:
@@ -617,11 +726,15 @@ Runnable examples show Flisk on real stacks. Start with the smallest one:
 | [byo-jobs](examples/byo-jobs/README.md) | Bring-your-own jobs |
 | [flisk-example](examples/flisk-example/README.md) | A full multi-service stack |
 
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
+
 ## When not to use Flisk
 
 - Your existing Compose or Tilt workflow already gives you a working local environment.
 - Helm is your whole development workflow and you do not want local services on Docker.
 - You do not want `service.json` manifests and generated local configuration.
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## Requirements and support
 
@@ -629,9 +742,13 @@ For the Docker + Tilt path, install Docker (Desktop, OrbStack, Colima, or Kiri; 
 
 Flisk supports macOS, Linux, and Windows. On native Windows, `flisk demo` and projects whose services each declare a `command` run as local processes; the Docker stack runs through **WSL2 Ubuntu**, and `flisk up` on a Docker project exits 1 with “Landscape startup needs Ubuntu on WSL2.” See the **[Windows & WSL2 guide](docs/wsl2.md)** for the recommended setup, prerequisites, verification steps, and troubleshooting.
 
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
+
 ## Roadmap
 
 For the next 12 months Flisk plans to keep 1.x stable (`flisk up`, scaffolding, generated files and `flisk config verify` stay backward compatible), keep the core free, keep Windows and WSL2 working, keep hardening the supply chain, keep the docs current, and add maintainers. It does not plan to deploy to production or to target Kubernetes. The full plan, and how to propose a change: [ROADMAP.md](docs/ROADMAP.md).
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## License matrix
 
@@ -643,7 +760,11 @@ For the next 12 months Flisk plans to keep 1.x stable (`flisk up`, scaffolding, 
 
 Core stays free. Premium is a separate key for the extras above; no key required to run `flisk up`.
 
+Flisk is MIT-licensed; see [LICENSE](LICENSE). The [license boundary](docs/project/GOVERNANCE.md#license-boundary-and-donation-scope) says which code is MIT and which is downloaded with a key. Project governance: [GOVERNANCE.md](docs/project/GOVERNANCE.md), [MAINTAINERS.md](docs/project/MAINTAINERS.md), [ADOPTERS.md](docs/project/ADOPTERS.md), [TRUST.md](docs/project/TRUST.md) (due diligence).
+
 Stability: 1.x.
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## FAQ
 
@@ -709,17 +830,23 @@ Then run `flisk doctor` and retry the same task. If the problem persists, [open 
 
 </details>
 
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
+
 ## Docs
 
 - [Flisk 101: a 13-lab course for beginners](docs/101/README.md)
 - [CLI command cheat sheet](cli/README.md#cheat-sheet)
-- [Mega cheat sheet: every command and flag](docs/cheat-sheet.md)
+- [Mega cheat sheet](docs/cheat-sheet.md) for command examples and commonly used flags
 - [All starters: keys, Docker needs and example commands](docs/starters.md#all-starters)
 - [Documentation index](docs/README.md)
 - [Pilot Flisk on a real repository](docs/adopt-flisk.md)
 - [Running AI agents in Flisk](docs/agents/ai-agents.md)
 - [FAQ for agencies and multi-client teams](docs/faq-teams.md)
 - [Working alongside Helm](docs/with-helm.md)
+
+<details>
+<summary><b>More docs (24 more)</b></summary>
+
 - [Scope: local development, and what does not carry over to production](docs/scope.md)
 - [Known limitations: what to expect as an early adopter](docs/known-limitations.md)
 - [Gradual adoption: adding Flisk to an existing repository](docs/gradual-adoption.md)
@@ -743,33 +870,44 @@ Then run `flisk doctor` and retry the same task. If the problem persists, [open 
 - [Project history](docs/project/HISTORY.md)
 - [Architecture and repository map](docs/project-overview.md)
 - [Scale fixture measurements and caveats](docs/benchmarks/scale-bench.md)
-- [Benchmark report: warm and cold start charts, history](https://flisk-sh.github.io/flisk/) (updated on every change to `main` that affects start-up)
 - [How to run the start-time benchmark](scripts/benchmark/README.md#flisk-up-warm-start-benchmark)
+
+</details>
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## Community
 
 <a href="https://www.producthunt.com/products/flisk?utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=flisk-readme" target="_blank" rel="noopener noreferrer"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1289517&amp;theme=light" alt="Flisk on Product Hunt" width="250" height="54" /></a> <a href="https://trendshift.io/repositories/266432?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-266432" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/266432/weekly?language=Starlark" alt="flisk-sh%2Fflisk | Trendshift" width="250" height="55"/></a>
 
+| [![Discord](https://img.shields.io/badge/discord-join-5865F2?labelColor=black&logo=discord&logoColor=white&style=for-the-badge)](https://discord.gg/qMu5Xn8Kaq) | Join the Flisk Discord to ask a question, get help picking a task, or talk to other people running Flisk. |
+| :--- | :--- |
+| [![Sponsor](https://img.shields.io/badge/sponsor-flisk--sh-ea4aaa?labelColor=black&logo=githubsponsors&logoColor=white&style=for-the-badge)](https://github.com/sponsors/flisk-sh) | Sponsors pay for the work behind Flisk: releases, the demo that must always run, and answers to your issues. |
+
+[![AI search score](https://citable.flisk.si/badge/flisk.sh.svg)](https://citable.flisk.si/flisk.sh)
+
 **Ecosystem map:** examples, articles, related tools, and notes live in [awesome-flisk-framework](https://github.com/flisk-sh/awesome-flisk-framework).
+
+<div align="right"><a href="#readme-top"><sub>↑ Back to top</sub></a></div>
 
 ## Contributing and license
 
-Contributions are welcome. **First step: [say hello on Discord](https://discord.gg/qMu5Xn8Kaq)**, tell us what you want to work on, and we will point you to a good first task. Then start with [CONTRIBUTING.md](.github/CONTRIBUTING.md) and the [contributor guide](docs/contributing/README.md). For the project structure, see the [architecture and repository map](docs/project-overview.md). To review pull requests, see [Review a pull request](docs/contributing/04-review-a-pr.md). Report security issues using [SECURITY.md](.github/SECURITY.md).
+Contributions are welcome. **First step: [say hello on Discord](https://discord.gg/qMu5Xn8Kaq)**, tell us what you want to work on, and we will point you to a good first task. Then start with [CONTRIBUTING.md](.github/CONTRIBUTING.md) and the [contributor guide](docs/contributing/README.md). Pull requests to `main` must pass the required CI checks (`📋 Summary` and `🧐 PR summary review`; see [code review](.github/CONTRIBUTING.md#code-review)). For the project structure, see the [architecture and repository map](docs/project-overview.md). To review pull requests, see [Review a pull request](docs/contributing/04-review-a-pr.md). Report security issues using [SECURITY.md](.github/SECURITY.md).
 
 <div align="center">
 
 <details>
 <summary>Test, scale, and security status</summary>
 
-[![Journeys E2E](https://github.com/flisk-sh/flisk-cli/actions/workflows/e2e-journeys.yml/badge.svg)](https://github.com/flisk-sh/flisk-cli/actions/workflows/e2e-journeys.yml) [![ERP fixture scale E2E](https://github.com/flisk-sh/flisk-cli/actions/workflows/e2e-scale-full.yml/badge.svg)](https://github.com/flisk-sh/flisk-cli/actions/workflows/e2e-scale-full.yml) [![Example apps E2E](https://github.com/flisk-sh/flisk-cli/actions/workflows/e2e-real-apps.yml/badge.svg?branch=main)](https://github.com/flisk-sh/flisk-cli/actions/workflows/e2e-real-apps.yml) [![CodeQL](https://github.com/flisk-sh/flisk-cli/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/flisk-sh/flisk-cli/security/code-scanning) [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/flisk-sh/flisk-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/flisk-sh/flisk-cli) [![Known Vulnerabilities](https://snyk.io/test/github/flisk-sh/flisk/badge.svg)](https://snyk.io/test/github/flisk-sh/flisk) [![Socket Badge](https://badge.socket.dev/npm/package/@flisk-sh/flisk/latest)](https://socket.dev/npm/package/@flisk-sh/flisk/overview)
+[![CI](https://github.com/flisk-sh/flisk-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/flisk-sh/flisk-cli/actions/workflows/ci.yml) [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/flisk-sh/flisk-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/flisk-sh/flisk-cli) [![Known Vulnerabilities](https://snyk.io/test/github/flisk-sh/flisk-cli/badge.svg)](https://snyk.io/test/github/flisk-sh/flisk-cli) [![Socket Badge](https://badge.socket.dev/npm/package/@flisk-sh/flisk/latest)](https://socket.dev/npm/package/@flisk-sh/flisk/overview)
 
-[![ERP backends healthy](https://img.shields.io/badge/ERP%20backends%20healthy-100%2F100-brightgreen)](https://github.com/flisk-sh/flisk-cli/actions/runs/39160719471) [![ERP time to all healthy](https://img.shields.io/badge/ERP%20time%20to%20all%20healthy-524s-blue)](https://github.com/flisk-sh/flisk-cli/actions/runs/39160719471) [![ERP frontends answering](https://img.shields.io/badge/ERP%20frontends%20answering-7%2F7-brightgreen)](https://github.com/flisk-sh/flisk-cli/actions/runs/39160719471) [![ERP running containers](https://img.shields.io/badge/ERP%20running%20containers-109-blue)](https://github.com/flisk-sh/flisk-cli/actions/runs/39160719471) [![ERP memory used](https://img.shields.io/badge/ERP%20memory%20used-1736%20MiB-blue)](https://github.com/flisk-sh/flisk-cli/actions/runs/39160719471) [![Flisk App Builder on Glama](https://glama.ai/mcp/servers/flisk-sh/flisk/badges/score.svg)](https://glama.ai/mcp/servers/flisk-sh/flisk)
+[![ERP backends healthy](https://img.shields.io/badge/ERP%20backends%20healthy-100%2F100-brightgreen)](docs/benchmarks/scale-bench.md) [![ERP time to all healthy](https://img.shields.io/badge/ERP%20time%20to%20all%20healthy-524s-blue)](docs/benchmarks/scale-bench.md) [![ERP frontends answering](https://img.shields.io/badge/ERP%20frontends%20answering-7%2F7-brightgreen)](docs/benchmarks/scale-bench.md) [![ERP running containers](https://img.shields.io/badge/ERP%20running%20containers-109-blue)](docs/benchmarks/scale-bench.md) [![ERP memory used](https://img.shields.io/badge/ERP%20memory%20used-1736%20MiB-blue)](docs/benchmarks/scale-bench.md) [![Flisk App Builder on Glama](https://glama.ai/mcp/servers/flisk-sh/flisk/badges/score.svg)](https://glama.ai/mcp/servers/flisk-sh/flisk)
 
 <a href="https://glama.ai/mcp/servers/flisk-sh/flisk"><img width="380" height="200" src="https://glama.ai/mcp/servers/flisk-sh/flisk/badges/card.svg" alt="Flisk App Builder MCP server" /></a>
 
 [![Test coverage](https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/coverage.svg)](https://github.com/flisk-sh/flisk-cli/blob/main/docs/assets/coverage.svg)
 
-<sub>ERP fixture scale run on a clean GitHub-hosted runner (4 vCPU, 15 GB RAM), snapshot from [run 39160719471](https://github.com/flisk-sh/flisk-cli/actions/runs/39160719471). The live status is in the ERP fixture scale E2E badge above.</sub>
+<sub>ERP fixture scale run on a clean GitHub-hosted runner (4 vCPU, 15 GB RAM), historical snapshot. See the [scale fixture measurements and caveats](docs/benchmarks/scale-bench.md).</sub>
 
 [![unpacked size](https://img.shields.io/npm/unpacked-size/@flisk-sh/flisk)](https://packagephobia.com/result?p=@flisk-sh/flisk) [![install size](https://badgen.net/packagephobia/install/@flisk-sh/flisk)](https://packagephobia.com/result?p=@flisk-sh/flisk) [![OSS Insight](https://img.shields.io/badge/OSS%20Insight-analytics-blue)](https://ossinsight.io/analyze/flisk-sh/flisk)
 
@@ -789,143 +927,6 @@ Contributions are welcome. **First step: [say hello on Discord](https://discord.
 
 ### Contributors
 
-Thank you to everyone who has shipped code, docs, and fixes to Flisk since July 2026. Every merged change makes the local stack better for the next developer.
-
-**Top contributors** (10+ merged PRs, from the [Hall of fame](https://github.com/flisk-sh/flisk-cli/issues/1799)):
-
-<table>
-  <tr>
-    <td align="center"><a href="https://github.com/sunny-kavixo"><img src="https://github.com/sunny-kavixo.png?size=128" width="96" alt="sunny-kavixo" /><br /><sub><b>🐙 sunny-kavixo</b><br />101 merged PRs · 4 kyu</sub></a></td>
-    <td align="center"><a href="https://github.com/AK-Lmn"><img src="https://cdn.discordapp.com/avatars/1531899075354558615/51c17af2abd78c8a0175fed07e232c0f.png?size=128" width="96" alt="AK-Lmn" /><br /><sub><b>🐙 AK-Lmn</b><br />69 merged PRs · 4 kyu</sub></a></td>
-    <td align="center"><a href="https://github.com/sb123sb123"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/sb123sb123.png" width="96" alt="sb123sb123" /><br /><sub><b>🐙 sb123sb123</b><br />43 merged PRs · 5 kyu</sub></a></td>
-    <td align="center"><a href="https://github.com/minutechreview"><img src="https://github.com/minutechreview.png?size=128" width="96" alt="minutechreview" /><br /><sub><b>🐙 minutechreview</b><br />35 merged PRs · 7 kyu</sub></a></td>
-    <td align="center"><a href="https://github.com/yoreva-01"><img src="https://github.com/yoreva-01.png?size=128" width="96" alt="yoreva-01" /><br /><sub><b>🐙 yoreva-01</b><br />33 merged PRs · 5 kyu</sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/dbdefault"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/dbdefault.png" width="96" alt="dbdefault" /><br /><sub><b>🐙 dbdefault</b><br />19 merged PRs · 7 kyu</sub></a></td>
-    <td align="center"><a href="https://github.com/Delfi2007"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/Delfi2007.png" width="96" alt="Delfi2007" /><br /><sub><b>🐙 Delfi2007</b><br />14 merged PRs · 7 kyu</sub></a></td>
-    <td align="center"><a href="https://github.com/Ghifariezra"><img src="https://github.com/Ghifariezra.png?size=128" width="96" alt="Ghifariezra" /><br /><sub><b>🐙 Ghifariezra</b><br />13 merged PRs · 5 kyu</sub></a></td>
-    <td align="center"><a href="https://github.com/jdotc1"><img src="https://github.com/jdotc1.png?size=128" width="96" alt="jdotc1" /><br /><sub><b>🐙 jdotc1</b><br />11 merged PRs · 7 kyu</sub></a></td>
-  </tr>
-</table>
-
-Everyone else:
-
-<table>
-  <tr>
-    <td align="center"><a href="https://github.com/kburym"><img src="https://github.com/kburym.png?size=80" width="64" alt="kburym" /><br /><sub><b>kburym</b></sub></a></td>
-    <td align="center"><a href="https://github.com/odykyi"><img src="https://github.com/odykyi.png?size=80" width="64" alt="odykyi" /><br /><sub><b>odykyi</b></sub></a></td>
-    <td align="center"><a href="https://github.com/sb123sb123"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/sb123sb123.png" width="64" alt="sb123sb123" /><br /><sub><b>sb123sb123</b></sub></a></td>
-    <td align="center"><a href="https://github.com/AK-Lmn"><img src="https://cdn.discordapp.com/avatars/1531899075354558615/51c17af2abd78c8a0175fed07e232c0f.png?size=80" width="64" alt="AK-Lmn" /><br /><sub><b>AK-Lmn</b></sub></a></td>
-    <td align="center"><a href="https://github.com/yoreva-01"><img src="https://github.com/yoreva-01.png?size=80" width="64" alt="yoreva-01" /><br /><sub><b>yoreva-01</b></sub></a></td>
-    <td align="center"><a href="https://github.com/minutechreview"><img src="https://github.com/minutechreview.png?size=80" width="64" alt="minutechreview" /><br /><sub><b>minutechreview</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/Delfi2007"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/Delfi2007.png" width="64" alt="Delfi2007" /><br /><sub><b>Delfi2007</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Ghifariezra"><img src="https://github.com/Ghifariezra.png?size=80" width="64" alt="Ghifariezra" /><br /><sub><b>Ghifariezra</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Huang-404-Q"><img src="https://github.com/Huang-404-Q.png?size=80" width="64" alt="Huang-404-Q" /><br /><sub><b>Huang-404-Q</b></sub></a></td>
-    <td align="center"><a href="https://github.com/dbdefault"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/dbdefault.png" width="64" alt="dbdefault" /><br /><sub><b>dbdefault</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Rohith-Saran"><img src="https://github.com/Rohith-Saran.png?size=80" width="64" alt="Rohith-Saran" /><br /><sub><b>Rohith-Saran</b></sub></a></td>
-    <td align="center"><a href="https://github.com/aazminu"><img src="https://github.com/aazminu.png?size=80" width="64" alt="aazminu" /><br /><sub><b>aazminu</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/xiehuanyi"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/xiehuanyi.png" width="64" alt="xiehuanyi" /><br /><sub><b>xiehuanyi</b></sub></a></td>
-    <td align="center"><a href="https://github.com/NimoCao"><img src="https://github.com/NimoCao.png?size=80" width="64" alt="NimoCao" /><br /><sub><b>NimoCao</b></sub></a></td>
-    <td align="center"><a href="https://github.com/rahul05ranjan"><img src="https://github.com/rahul05ranjan.png?size=80" width="64" alt="rahul05ranjan" /><br /><sub><b>rahul05ranjan</b></sub></a></td>
-    <td align="center"><a href="https://github.com/krishna2707"><img src="https://github.com/krishna2707.png?size=80" width="64" alt="krishna2707" /><br /><sub><b>krishna2707</b></sub></a></td>
-    <td align="center"><a href="https://github.com/arxh80"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/arxh80.png" width="64" alt="arxh80" /><br /><sub><b>arxh80</b></sub></a></td>
-    <td align="center"><a href="https://github.com/tnalbant"><img src="https://github.com/tnalbant.png?size=80" width="64" alt="tnalbant" /><br /><sub><b>tnalbant</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/sunny-kavixo"><img src="https://github.com/sunny-kavixo.png?size=80" width="64" alt="sunny-kavixo" /><br /><sub><b>sunny-kavixo</b></sub></a></td>
-    <td align="center"><a href="https://github.com/sohammkk"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/sohammkk.png" width="64" alt="sohammkk" /><br /><sub><b>sohammkk</b></sub></a></td>
-    <td align="center"><a href="https://github.com/sinhaananya812-star"><img src="https://github.com/sinhaananya812-star.png?size=80" width="64" alt="sinhaananya812-star" /><br /><sub><b>sinhaananya812-star</b></sub></a></td>
-    <td align="center"><a href="https://github.com/jay23606"><img src="https://github.com/jay23606.png?size=80" width="64" alt="jay23606" /><br /><sub><b>jay23606</b></sub></a></td>
-    <td align="center"><a href="https://github.com/floatyserve"><img src="https://github.com/floatyserve.png?size=80" width="64" alt="floatyserve" /><br /><sub><b>floatyserve</b></sub></a></td>
-    <td align="center"><a href="https://github.com/eddyflores100-lang"><img src="https://github.com/eddyflores100-lang.png?size=80" width="64" alt="eddyflores100-lang" /><br /><sub><b>eddyflores100-lang</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/denisvmedia"><img src="https://github.com/denisvmedia.png?size=80" width="64" alt="denisvmedia" /><br /><sub><b>denisvmedia</b></sub></a></td>
-    <td align="center"><a href="https://github.com/amritkang165"><img src="https://github.com/amritkang165.png?size=80" width="64" alt="amritkang165" /><br /><sub><b>amritkang165</b></sub></a></td>
-    <td align="center"><a href="https://github.com/airdropia"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/airdropia.png" width="64" alt="airdropia" /><br /><sub><b>airdropia</b></sub></a></td>
-    <td align="center"><a href="https://github.com/adity982"><img src="https://github.com/adity982.png?size=80" width="64" alt="adity982" /><br /><sub><b>adity982</b></sub></a></td>
-    <td align="center"><a href="https://github.com/YuuGR1337"><img src="https://github.com/YuuGR1337.png?size=80" width="64" alt="YuuGR1337" /><br /><sub><b>YuuGR1337</b></sub></a></td>
-    <td align="center"><a href="https://github.com/WilsonSoetomo"><img src="https://github.com/WilsonSoetomo.png?size=80" width="64" alt="WilsonSoetomo" /><br /><sub><b>WilsonSoetomo</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/Vignesh2662006"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/Vignesh2662006.png" width="64" alt="Vignesh2662006" /><br /><sub><b>Vignesh2662006</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Samueldavidddsc"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/Samueldavidddsc.png" width="64" alt="Samueldavidddsc" /><br /><sub><b>Samueldavidddsc</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Murphyvon"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/Murphyvon.png" width="64" alt="Murphyvon" /><br /><sub><b>Murphyvon</b></sub></a></td>
-    <td align="center"><a href="https://github.com/KeuqS"><img src="https://github.com/KeuqS.png?size=80" width="64" alt="KeuqS" /><br /><sub><b>KeuqS</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Golden007-prog"><img src="https://github.com/Golden007-prog.png?size=80" width="64" alt="Golden007-prog" /><br /><sub><b>Golden007-prog</b></sub></a></td>
-    <td align="center"><a href="https://github.com/GeoCeff"><img src="https://github.com/GeoCeff.png?size=80" width="64" alt="GeoCeff" /><br /><sub><b>GeoCeff</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/Enard52"><img src="https://github.com/Enard52.png?size=80" width="64" alt="Enard52" /><br /><sub><b>Enard52</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/jdotc1"><img src="https://github.com/jdotc1.png?size=80" width="64" alt="jdotc1" /><br /><sub><b>jdotc1</b></sub></a></td>
-    <td align="center"><a href="https://github.com/CG-5228"><img src="https://github.com/CG-5228.png?size=80" width="64" alt="CG-5228" /><br /><sub><b>CG-5228</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Invincible1228"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/Invincible1228.png" width="64" alt="Invincible1228" /><br /><sub><b>Invincible1228</b></sub></a></td>
-    <td align="center"><a href="https://github.com/sarankumar1325"><img src="https://github.com/sarankumar1325.png?size=80" width="64" alt="sarankumar1325" /><br /><sub><b>sarankumar1325</b></sub></a></td>
-    <td align="center"><a href="https://github.com/fate-lab"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/fate-lab.png" width="64" alt="fate-lab" /><br /><sub><b>fate-lab</b></sub></a></td>
-    <td align="center"><a href="https://github.com/idi01-git"><img src="https://github.com/idi01-git.png?size=80" width="64" alt="idi01-git" /><br /><sub><b>idi01-git</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/nococn"><img src="https://github.com/nococn.png?size=80" width="64" alt="nococn" /><br /><sub><b>nococn</b></sub></a></td>
-    <td align="center"><a href="https://github.com/bfs2021"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/bfs2021.png" width="64" alt="bfs2021" /><br /><sub><b>bfs2021</b></sub></a></td>
-    <td align="center"><a href="https://github.com/tamnguyen08"><img src="https://github.com/tamnguyen08.png?size=80" width="64" alt="tamnguyen08" /><br /><sub><b>tamnguyen08</b></sub></a></td>
-    <td align="center"><a href="https://github.com/arxigen"><img src="https://github.com/arxigen.png?size=80" width="64" alt="arxigen" /><br /><sub><b>arxigen</b></sub></a></td>
-    <td align="center"><a href="https://github.com/vaibhavkumar955584-hub"><img src="https://github.com/vaibhavkumar955584-hub.png?size=80" width="64" alt="vaibhavkumar955584-hub" /><br /><sub><b>vaibhavkumar955584-hub</b></sub></a></td>
-    <td align="center"><a href="https://github.com/tylrcc"><img src="https://github.com/tylrcc.png?size=80" width="64" alt="tylrcc" /><br /><sub><b>tylrcc</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/jeffrey-graham"><img src="https://github.com/jeffrey-graham.png?size=80" width="64" alt="jeffrey-graham" /><br /><sub><b>jeffrey-graham</b></sub></a></td>
-    <td align="center"><a href="https://github.com/miteshanshu"><img src="https://github.com/miteshanshu.png?size=80" width="64" alt="miteshanshu" /><br /><sub><b>miteshanshu</b></sub></a></td>
-    <td align="center"><a href="https://github.com/ApoorvTyagi"><img src="https://github.com/ApoorvTyagi.png?size=80" width="64" alt="ApoorvTyagi" /><br /><sub><b>ApoorvTyagi</b></sub></a></td>
-    <td align="center"><a href="https://github.com/CoDe-ReDz"><img src="https://github.com/CoDe-ReDz.png?size=80" width="64" alt="CoDe-ReDz" /><br /><sub><b>CoDe-ReDz</b></sub></a></td>
-    <td align="center"><a href="https://github.com/mangomac"><img src="https://github.com/mangomac.png?size=80" width="64" alt="mangomac" /><br /><sub><b>mangomac</b></sub></a></td>
-    <td align="center"><a href="https://github.com/maritim29"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/maritim29.png" width="64" alt="maritim29" /><br /><sub><b>maritim29</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/nabikita3974"><img src="https://github.com/nabikita3974.png?size=80" width="64" alt="nabikita3974" /><br /><sub><b>nabikita3974</b></sub></a></td>
-    <td align="center"><a href="https://github.com/shounakjoshi88-a11y"><img src="https://github.com/shounakjoshi88-a11y.png?size=80" width="64" alt="shounakjoshi88-a11y" /><br /><sub><b>shounakjoshi88-a11y</b></sub></a></td>
-    <td align="center"><a href="https://github.com/benyoussefzinelabidin-star"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/benyoussefzinelabidin-star.png" width="64" alt="benyoussefzinelabidin-star" /><br /><sub><b>benyoussefzinelabidin-star</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Shivraj-G"><img src="https://github.com/Shivraj-G.png?size=80" width="64" alt="Shivraj-G" /><br /><sub><b>Shivraj-G</b></sub></a></td>
-    <td align="center"><a href="https://github.com/SAY-5"><img src="https://github.com/SAY-5.png?size=80" width="64" alt="SAY-5" /><br /><sub><b>SAY-5</b></sub></a></td>
-    <td align="center"><a href="https://github.com/yashh1323"><img src="https://github.com/yashh1323.png?size=80" width="64" alt="yashh1323" /><br /><sub><b>yashh1323</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/anubhabx"><img src="https://github.com/anubhabx.png?size=80" width="64" alt="anubhabx" /><br /><sub><b>anubhabx</b></sub></a></td>
-    <td align="center"><a href="https://github.com/busibuhuo"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/busibuhuo.png" width="64" alt="busibuhuo" /><br /><sub><b>busibuhuo</b></sub></a></td>
-    <td align="center"><a href="https://github.com/chirag-gupta7"><img src="https://github.com/chirag-gupta7.png?size=80" width="64" alt="chirag-gupta7" /><br /><sub><b>chirag-gupta7</b></sub></a></td>
-    <td align="center"><a href="https://github.com/chiragjangiir"><img src="https://github.com/chiragjangiir.png?size=80" width="64" alt="chiragjangiir" /><br /><sub><b>chiragjangiir</b></sub></a></td>
-    <td align="center"><a href="https://github.com/dannyward630"><img src="https://github.com/dannyward630.png?size=80" width="64" alt="dannyward630" /><br /><sub><b>dannyward630</b></sub></a></td>
-    <td align="center"><a href="https://github.com/draarivpatel-ui"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/draarivpatel-ui.png" width="64" alt="draarivpatel-ui" /><br /><sub><b>draarivpatel-ui</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/Ibrahim2709-raaz"><img src="https://github.com/Ibrahim2709-raaz.png?size=80" width="64" alt="Ibrahim2709-raaz" /><br /><sub><b>Ibrahim2709-raaz</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Ixaflix"><img src="https://github.com/Ixaflix.png?size=80" width="64" alt="Ixaflix" /><br /><sub><b>Ixaflix</b></sub></a></td>
-    <td align="center"><a href="https://github.com/mrCabez"><img src="https://github.com/mrCabez.png?size=80" width="64" alt="mrCabez" /><br /><sub><b>mrCabez</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Muhtasim-Munif-Fahim"><img src="https://github.com/Muhtasim-Munif-Fahim.png?size=80" width="64" alt="Muhtasim-Munif-Fahim" /><br /><sub><b>Muhtasim-Munif-Fahim</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Shubhampatel001"><img src="https://github.com/Shubhampatel001.png?size=80" width="64" alt="Shubhampatel001" /><br /><sub><b>Shubhampatel001</b></sub></a></td>
-    <td align="center"><a href="https://github.com/vivanraj81"><img src="https://github.com/vivanraj81.png?size=80" width="64" alt="vivanraj81" /><br /><sub><b>vivanraj81</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/Aarohi-Sinha"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/Aarohi-Sinha.png" width="64" alt="Aarohi-Sinha" /><br /><sub><b>Aarohi-Sinha</b></sub></a></td>
-    <td align="center"><a href="https://github.com/akshatXD-hash"><img src="https://github.com/akshatXD-hash.png?size=80" width="64" alt="akshatXD-hash" /><br /><sub><b>akshatXD-hash</b></sub></a></td>
-    <td align="center"><a href="https://github.com/ankitjha1405"><img src="https://github.com/ankitjha1405.png?size=80" width="64" alt="ankitjha1405" /><br /><sub><b>ankitjha1405</b></sub></a></td>
-    <td align="center"><a href="https://github.com/chen-xiao-yuan"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/chen-xiao-yuan.png" width="64" alt="chen-xiao-yuan" /><br /><sub><b>chen-xiao-yuan</b></sub></a></td>
-    <td align="center"><a href="https://github.com/darshmahadevia"><img src="https://github.com/darshmahadevia.png?size=80" width="64" alt="darshmahadevia" /><br /><sub><b>darshmahadevia</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Omarinho12345"><img src="https://github.com/Omarinho12345.png?size=80" width="64" alt="Omarinho12345" /><br /><sub><b>Omarinho12345</b></sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/teotiabhumik-ship-it"><img src="https://raw.githubusercontent.com/flisk-sh/flisk-cli/main/docs/assets/contributors/teotiabhumik-ship-it.png" width="64" alt="teotiabhumik-ship-it" /><br /><sub><b>teotiabhumik-ship-it</b></sub></a></td>
-  </tr>
-</table>
-
-Flisk is MIT-licensed; see [LICENSE](LICENSE). The [license boundary](docs/project/GOVERNANCE.md#license-boundary-and-donation-scope) says which code is MIT and which is downloaded with a key.
-
-Project governance: [GOVERNANCE.md](docs/project/GOVERNANCE.md), [MAINTAINERS.md](docs/project/MAINTAINERS.md), [ADOPTERS.md](docs/project/ADOPTERS.md), [TRUST.md](docs/project/TRUST.md) (due diligence).
+See the [Flisk contributors](https://github.com/flisk-sh/flisk-cli/blob/main/docs/contributing/contributors.md) who shipped code, docs, and fixes.
 
 <img src='https://raw.githubusercontent.com/flisk-sh/flisk-emoji/main/png/flisk-thunder-64.png' width='20' alt='flisk'> Using Flisk in Slack or Discord? Get the [Flisk green thunder emoji](https://github.com/flisk-sh/flisk-emoji) (SVG and PNG, MIT).

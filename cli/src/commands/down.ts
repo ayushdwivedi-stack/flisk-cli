@@ -196,6 +196,7 @@ export const downCommand = addProjectOption(
       emit?.({
         ok: true,
         runtime: "native",
+        idle: !stopped.wasRunning,
         stopped: stopped.services,
         stoppedEventWatchers: stoppedNativeWatchers,
         ...(stopped.stale ? { stale: true } : {}),
@@ -222,7 +223,7 @@ export const downCommand = addProjectOption(
       !options.dryRun && !hasCleanup
         ? await probeIdleBeforePrerequisites(projectRoot, shouldPruneNetworks)
         : undefined;
-    const skipRuntimeCheck = preflight?.idle === true && !hasCleanup;
+    const skipRuntimeCheck = options.dryRun || (preflight?.idle === true && !hasCleanup);
     // An empty project with Docker off has nothing to stop. Asking for Docker makes teardown look failed (#5029).
     // Check once and reuse the result: withTiltCheck below would otherwise ask a second time. When the idle probe
     // already got an answer from Docker there is nothing to ask.
@@ -237,7 +238,13 @@ export const downCommand = addProjectOption(
       })
     ) {
       if (!options.json) console.log(chalk.gray("Nothing is running for this project."));
-      emit?.({ ok: true, stopped: [], ...(options.dryRun ? { dryRun: true } : {}) });
+      emit?.({
+        ok: true,
+        runtime: "docker",
+        idle: true,
+        stopped: [],
+        ...(options.dryRun ? { dryRun: true } : {}),
+      });
       return;
     }
     const checkPrerequisites = <T>(action: () => Promise<T>): Promise<T> =>
@@ -341,9 +348,11 @@ export const downCommand = addProjectOption(
           : undefined;
         emit?.({
           ok: true,
+          runtime: "docker",
+          idle: true,
+          stopped: [],
           stoppedTilt: [],
           stoppedEventWatchers: idleStoppedWatchers,
-          idle: true,
           ...(leftover ? { removedNetworks: leftover.removed, keptNetworks: leftover.kept } : {}),
         });
         return;
@@ -388,8 +397,14 @@ export const downCommand = addProjectOption(
         json: Boolean(options.json),
       });
 
+      const stopped = composeFallback
+        ? composeFallback.stopped
+        : stoppedTilt.map((pid) => `tilt:${pid}`);
       emit?.({
         ok: true,
+        runtime: "docker",
+        idle: false,
+        stopped,
         stoppedTilt,
         stoppedEventWatchers: stoppedWatchers,
         ...(retained ? { retained } : {}),

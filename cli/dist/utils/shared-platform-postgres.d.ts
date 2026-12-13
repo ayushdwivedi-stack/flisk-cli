@@ -53,6 +53,12 @@ export interface SharedPlatformPostgresEvaluation {
  */
 export declare function databaseManagementEnabled(projectRoot: string, options?: Record<string, unknown>): boolean;
 /**
+ * Known names for unknown-dependsOn detection: discovered services/stacks + project stacks/infra.
+ * Shared by the shared-Postgres evaluation and the capability-independent unknown-dependsOn check, so
+ * a dependsOn naming a project-declared stack or infra name is never reported as unknown.
+ */
+export declare function knownDependsonNames(projectRoot: string, resources: DiscoveredResource[]): Set<string>;
+/**
  * Evaluate whether shared platform Postgres will start for this project.
  *
  * willStart = featureOn OR any inspected project resource depends on either name.

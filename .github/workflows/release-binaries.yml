@@ -45,11 +45,15 @@ jobs:
     # The merge of the automatic version-bump PR touches package.json, but it carries no new code:
     # releasing it would find its own version already on npm and publish an empty next version,
     # whose bump PR would start the next release, and so on. Skip it (skipping build skips smoke and publish).
+    # A squash merge starts with "Release "; a merge commit starts with "Merge pull request #N from
+    # <owner>/release/bump-<version>" and carries the PR title below it (1.4.82 and 1.4.83 started a release that way).
     if: >-
       (github.event_name != 'pull_request' || needs.changes.outputs.release == 'true')
       && !(github.event_name == 'push'
-      && startsWith(github.event.head_commit.message, 'Release ')
-      && contains(github.event.head_commit.message, '(automatic version bump)'))
+      && contains(github.event.head_commit.message, '(automatic version bump)')
+      && (startsWith(github.event.head_commit.message, 'Release ')
+      || (startsWith(github.event.head_commit.message, 'Merge pull request ')
+      && contains(github.event.head_commit.message, '/release/bump-'))))
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
@@ -63,7 +67,7 @@ jobs:
       # The compiled binaries are byte-identical only for one Bun version; .bun-version is that pin. Bump it on purpose.
       - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
           package-manager-cache: false
@@ -203,7 +207,7 @@ jobs:
           name: release-dist-${{ needs.build.outputs.version }}
           path: release-dist
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
           package-manager-cache: false
@@ -280,7 +284,7 @@ jobs:
       # The compiled binaries are byte-identical only for one Bun version; .bun-version is that pin. Bump it on purpose.
       - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
           registry-url: "https://registry.npmjs.org"
@@ -376,7 +380,7 @@ jobs:
       - name: Publish verified binary release
         run: scripts/release-binaries.sh --publish-only
         env:
-          GH_TOKEN: ${{ secrets.BINARY_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.BINARY_RELEASE_TOKEN || secrets.RELEASE_PAT }}
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
 
       # Tell each fixed issue which release carries it. Best effort: a failure here must
@@ -458,13 +462,13 @@ jobs:
       # done, and nothing here may ever block them.
       - name: Install cosign
         continue-on-error: true
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign the checksums and attach them to a release in this repository
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TOKEN: ${{ secrets.BINARY_RELEASE_TOKEN }}
+          RELEASE_TOKEN: ${{ secrets.BINARY_RELEASE_TOKEN || secrets.RELEASE_PAT }}
           VERSION: ${{ needs.build.outputs.version }}
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
@@ -499,7 +503,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TOKEN: ${{ secrets.BINARY_RELEASE_TOKEN }}
+          RELEASE_TOKEN: ${{ secrets.BINARY_RELEASE_TOKEN || secrets.RELEASE_PAT }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
@@ -548,7 +552,13 @@ jobs:
             lines.splice(start + 1, 0, "", "## " + version + " (" + date + ")");
             fs.writeFileSync("docs/CHANGELOG.md", lines.join("\n"));
           ' "$VERSION" "$(date -u +%F)"
+          # Every plugin manifest carries package.json's version, so a bump that leaves them behind fails the
+          # "plugin files are out of date" checks on its own PR (1.4.84 and 1.4.85 were fixed by hand). Regenerate
+          # them, then fail here, before anything is pushed, if the generator still disagrees with the tree.
+          node scripts/agent-plugin.mjs
+          node scripts/agent-plugin.mjs --check
           git add package.json cli/package.json bun.lock
+          git add -u -- plugins gemini-extension.json .claude-plugin .agents
           if [ -f docs/CHANGELOG.md ]; then git add docs/CHANGELOG.md; fi
           git commit -m "Release ${VERSION} (automatic version bump)"
           # main requires checks that a direct push from github.token never reports, so the bump goes
@@ -634,7 +644,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
           package-manager-cache: false
@@ -674,7 +684,7 @@ jobs:
           name: flisk-cli-package-${{ needs.build.outputs.version }}
           path: package
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
           registry-url: "https://npm.pkg.github.com"
@@ -829,7 +839,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
           package-manager-cache: false

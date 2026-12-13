@@ -22,13 +22,20 @@ export interface PortOwnerDetails {
 export interface CheckResult {
   name: string;
   durationMs?: number;
-  didPass: boolean;
+  /**
+   * Whether the check passed. `null` when the check did not run (`isSkipped: true`).
+   * Never combine `didPass: true` with `isSkipped: true` — consumers that filter on
+   * `didPass` would treat an untested check as healthy.
+   */
+  didPass: boolean | null;
   message: string;
   fix?: string;
   /** Check could not run meaningfully (e.g. nothing started yet); not a failure. */
   isSkipped?: boolean;
   /** Informational warning that does not fail the check unless strict mode is enabled. */
   isWarning?: boolean;
+  /** Explicit outcome; when omitted, derived from `didPass` / `isSkipped` / `isWarning`. */
+  status?: "pass" | "fail" | "warn" | "skipped";
   /** Structured observed metadata (e.g. busy port owner, process, or container) for machine reports. */
   observed?: PortOwnerDetails | unknown;
 }

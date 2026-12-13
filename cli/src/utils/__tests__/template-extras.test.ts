@@ -104,4 +104,28 @@ describe("starter catalog", () => {
       expect.arrayContaining(["docs/demo.gif", "video/shots"]),
     );
   });
+
+  it("measures the tracked files each template actually removes on clone (#148)", () => {
+    // The "Premium resources unlocked (12 files)" line used to imply every template changed
+    // 12 files; the tracked removals are what `git status` actually shows, and they differ
+    // per template (0-2 here, plus the README link cleanup). Measured per template so a
+    // catalog change that adds or drops an omitted path is caught.
+    for (const [key, template] of Object.entries(PROJECT_TEMPLATES)) {
+      const root = tempDir();
+      const omitted = template.omit ?? [];
+      for (const target of omitted) {
+        const full = join(root, ...target.split("/"));
+        if (/\.[^/.]+$/.test(target.split("/").pop() as string)) {
+          mkdirSync(join(full, ".."), { recursive: true });
+          writeFileSync(full, "x");
+        } else {
+          mkdirSync(full, { recursive: true });
+          writeFileSync(join(full, "placeholder.txt"), "x");
+        }
+      }
+      writeFileSync(join(root, "README.md"), "Hello\n");
+      const removed = stripTemplateExtras(root, omitted);
+      expect(removed, key).toEqual(omitted.map((entry) => entry.toLowerCase()));
+    }
+  });
 });

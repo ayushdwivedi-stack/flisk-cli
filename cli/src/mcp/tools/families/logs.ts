@@ -19,7 +19,8 @@ export const logsArgs = argSpec(
     option("--tail", {
       as: "int",
       min: 1,
-      invalid: "tail must be a positive integer",
+      max: 10000,
+      invalid: "tail must be an integer from 1 to 10000",
       suggestions: ["Pass a whole number from 1 to 10000, or omit tail for the last 200 lines"],
       description: null,
       schema: { maximum: 10000 },
@@ -82,6 +83,11 @@ export const logsArgs = argSpec(
       // `flag` owns the boolean check for the MCP-only shape: strings and numbers are refused.
       flag(args.unhealthy, "unhealthy");
     }),
+    option("--port", {
+      as: "port",
+      description:
+        "Tilt UI port for a Docker runtime (default: TILT_PORT, then the project's saved port, then 10350). Use it when Tilt runs on a non-default port.",
+    }),
     option("--run", {
       as: "raw",
       coerce: (value, arg) => {
@@ -93,7 +99,7 @@ export const logsArgs = argSpec(
         return value;
       },
       description:
-        "Only one run of each local-process service: current, previous, or a numeric run id. Not available for Docker services.",
+        "Run of each local-process service: current (default), previous, or a numeric run id. Not available for Docker services.",
     }),
   ],
 );

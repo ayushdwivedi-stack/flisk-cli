@@ -575,10 +575,23 @@ describe("flisk resource --local (the real CLI)", () => {
     },
   );
 
-  it("keeps featuresEnabled to what the host run generated, and wires the frontend once its API exists (#5122)", () => {
+  it("keeps featuresEnabled to what the host run generated, and wires the frontend once its API exists (#5122)", async () => {
     // The issue's repro: the frontend is scaffolded first, so nothing about the backend can be known yet.
+    const webPort = await localResourcePort(3100, false, [], isPortListening);
+    const apiPort = await localResourcePort(4100, false, [], isPortListening);
     const web = runFlisk(
-      ["resource", "web", "--type", "frontend", "--stack", "main", "--local", "--yes"],
+      [
+        "resource",
+        "web",
+        "--type",
+        "frontend",
+        "--stack",
+        "main",
+        "--port",
+        String(webPort),
+        "--local",
+        "--yes",
+      ],
       { cwd: dir, timeout: 120_000 },
     );
     expect(web.status, web.stdout + web.stderr).toBe(0);
@@ -589,7 +602,18 @@ describe("flisk resource --local (the real CLI)", () => {
     expect(before.dependsOn).toEqual([]);
 
     const api = runFlisk(
-      ["resource", "api", "--type", "backend", "--stack", "main", "--local", "--yes"],
+      [
+        "resource",
+        "api",
+        "--type",
+        "backend",
+        "--stack",
+        "main",
+        "--port",
+        String(apiPort),
+        "--local",
+        "--yes",
+      ],
       { cwd: dir, timeout: 120_000 },
     );
     expect(api.status, api.stdout + api.stderr).toBe(0);
@@ -598,7 +622,7 @@ describe("flisk resource --local (the real CLI)", () => {
     expect(after.dependsOn).toEqual(["api"]);
     expect(after.featuresEnabled).toEqual([]);
     expect(readFileSync(join(webDir, "vite.config.ts"), "utf8")).toContain(
-      "'/health': { target: 'http://localhost:4000'",
+      `'/health': { target: 'http://localhost:${apiPort}'`,
     );
     expect(readFileSync(join(webDir, "src", "App.tsx"), "utf8")).toContain("BACKEND_NAME = 'api'");
 

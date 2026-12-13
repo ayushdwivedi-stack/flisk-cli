@@ -10,7 +10,7 @@ const GRAPH = "utils/dependency-graph";
 
 export const MUTANTS = [
 	{ id: "name-limit-253", file: VALIDATION, find: "MAX_NAME_LENGTH = 63;", replace: "MAX_NAME_LENGTH = 253;", bug: "a name may be 253 characters, not 63 (the real defect FALSIFIER found, in a milder form)", unit: ["validation"], falsifier: "invalid-resources-rejected" },
-	{ id: "stack-length-unchecked", file: VALIDATION, find: ": name.length > MAX_NAME_LENGTH", replace: ": false", bug: "a resource or stack name's length is never checked", unit: ["validation"], falsifier: "invalid-resources-rejected" },
+	{ id: "stack-length-unchecked", file: VALIDATION, find: ": name.length > maxLength", replace: ": false", bug: "a resource or stack name's length is never checked", unit: ["validation"], falsifier: "invalid-resources-rejected" },
 	{ id: "uppercase-allowed", file: VALIDATION, find: "/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/", replace: "/^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/", bug: "uppercase letters are valid in names", unit: ["validation"], falsifier: "invalid-resources-rejected" },
 	{ id: "edge-hyphen-allowed", file: VALIDATION, find: "/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/", replace: "/^[a-z0-9-]+$/", bug: "a name may start or end with a hyphen", unit: ["validation"], falsifier: "invalid-resources-rejected" },
 	{ id: "first-cycle-ignored", file: CHECKS, find: "const cycles = findDependencyCycles(resources);", replace: "const cycles = findDependencyCycles(resources).slice(1);", bug: "the first dependency cycle found is not reported", unit: ["service-config-checks", "dependency-graph"], falsifier: "dependency-cycles-detected" },

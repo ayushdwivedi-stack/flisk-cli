@@ -1,6 +1,11 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { FliskError } from "./errors.js";
+/**
+ * Default envelope `schemaVersion` for CLI `--json` commands (`schemaVersion` is per command).
+ * Commands that make a breaking payload change define their own version constant (for example,
+ * `DOCTOR_SCHEMA_VERSION = 2` in `doctor-report.ts`).
+ */
 export const SCHEMA_VERSION = 1;
 export function createMachineEnvelope(data, errors = []) {
     return { schemaVersion: SCHEMA_VERSION, data, errors };

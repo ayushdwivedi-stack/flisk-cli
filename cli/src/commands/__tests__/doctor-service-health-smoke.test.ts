@@ -195,7 +195,7 @@ describe("doctor service health and smoke checks", () => {
       const result = await checkServiceHealth(100);
 
       expect(result.name).toBe("Service Health");
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
       expect(result.message).toContain("No services responded");
     });

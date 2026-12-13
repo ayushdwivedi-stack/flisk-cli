@@ -180,7 +180,7 @@ describe("toMachineError", () => {
         message: 'Flisk does not know the tool "cobol".',
         suggestions: ["Use one of: react."],
       },
-      exitCode: 1,
+      exitCode: 2,
     });
   });
 

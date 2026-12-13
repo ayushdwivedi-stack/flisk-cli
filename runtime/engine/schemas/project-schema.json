@@ -7,10 +7,7 @@
   "additionalProperties": true,
   "required": [
     "version",
-    "project",
-    "phases",
-    "optional_infra",
-    "discovery"
+    "project"
   ],
   "properties": {
     "version": {

@@ -13,7 +13,7 @@ import {
   type DistributionFile,
   STATUS_ICONS,
 } from "./channels.js";
-import { channelsForResource } from "./tools.js";
+import { channelsForResource, isInfrastructureResource } from "./tools.js";
 
 export interface StatusGrid {
   apps: string[];
@@ -26,8 +26,11 @@ export function buildStatusGrid(
 ): StatusGrid {
   const apps = Object.keys(dist.apps).sort((a, b) => a.localeCompare(b));
   const applicableByApp = new Map<string, Set<string>>();
+  // Infrastructure has no listings, so its column is n/a even when an older distribution.json holds entries for it.
+  const infraApps = new Set<string>();
   for (const resource of resources ?? []) {
     applicableByApp.set(resource.name, new Set(channelsForResource(resource).map((c) => c.id)));
+    if (isInfrastructureResource(resource)) infraApps.add(resource.name);
   }
   const extraIds = [
     ...new Set(Object.values(dist.apps).flatMap((app) => Object.keys(app.channels ?? {}))),
@@ -44,6 +47,7 @@ export function buildStatusGrid(
       ...channel,
       cells: Object.fromEntries(
         apps.map((app) => {
+          if (infraApps.has(app)) return [app, { status: "n/a" } as ChannelEntry];
           const explicit = dist.apps[app]?.channels?.[channel.id];
           if (explicit) return [app, explicit];
           const applicable = applicableByApp.get(app);

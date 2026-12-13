@@ -1,6 +1,16 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { EventEmitter } from "node:events";
+import fs, {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path, { join, sep } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -12,13 +22,24 @@ vi.mock("node:child_process", async (importOriginal) => ({
   spawn: (...args: unknown[]) => mocks.spawn(...args),
 }));
 
-import { createTempDir, npxArgs, runCommandInProcess } from "../../test-support/index.js";
+import {
+  createTempDir,
+  createTempProject,
+  npxArgs,
+  parseEnvelope,
+  runCommandInProcess,
+} from "../../test-support/index.js";
 import { itSelectsPackageRunner } from "../../test-support/runner-selection.js";
+import type { PackageRunnerRuntime } from "../../utils/npx-invocation.js";
+import { findProjectRoot } from "../../utils/paths.js";
 import {
   buildForwardedExportArgs,
+  canonicalDir,
+  composeCheckFile,
   EXPORT_PACKAGE,
   exportCommand,
   exportInvocation,
+  exportProjectDir,
   runExport,
 } from "../export.js";
 
@@ -26,11 +47,15 @@ function fakeSpawn(outcome: {
   code?: number | null;
   error?: Error;
   stderr?: string | Buffer | Array<string | Buffer>;
+  stdout?: string;
 }) {
   const calls: unknown[][] = [];
   const spawnFn = ((command: string, args: string[], options: unknown) => {
     calls.push([command, args, options]);
-    const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter() });
+    const child = Object.assign(new EventEmitter(), {
+      stderr: new EventEmitter(),
+      stdout: new EventEmitter(),
+    });
     queueMicrotask(() => {
       if (outcome.error) {
         child.emit("error", outcome.error);
@@ -40,6 +65,7 @@ function fakeSpawn(outcome: {
       for (const chunk of [outcome.stderr ?? []].flat()) {
         child.stderr.emit("data", Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       }
+      if (outcome.stdout) child.stdout.emit("data", Buffer.from(outcome.stdout));
       child.emit("close", outcome.code);
     });
     return child;
@@ -48,6 +74,67 @@ function fakeSpawn(outcome: {
 }
 
 describe("flisk export", () => {
+  it.each(["render", "wrangler", "compose", "sevalla"])(
+    "wraps %s output in one JSON envelope",
+    async (target) => {
+      mocks.spawn.mockImplementation(fakeSpawn({ code: 0, stdout: "generated config\n" }).spawnFn);
+      const result = await runCommandInProcess(
+        exportCommand,
+        [target, "--json"],
+        createTempProject(),
+      );
+      expect(parseEnvelope(result.stdout)).toEqual({
+        schemaVersion: 1,
+        data: { target, output: "generated config\n" },
+        errors: [],
+      });
+      expect(mocks.spawn.mock.calls.at(-1)?.[1]).not.toContain("--json");
+    },
+  );
+
+  it("reports missing export resources and invocation errors in JSON", async () => {
+    for (const [stderr, code, status] of [
+      [
+        'Error: No resource named "nosuch" was found\n-> Resources found: api\n',
+        "EXPORT_FAILED",
+        1,
+      ],
+      ["error: unknown option '--bogus'\n", "USAGE", 2],
+    ] as const) {
+      mocks.spawn.mockImplementation(fakeSpawn({ code: 1, stderr }).spawnFn);
+      const root = createTempProject();
+      const result = await runCommandInProcess(exportCommand, ["wrangler", "--json"], root);
+      expect(result.status).toBe(status);
+      expect(parseEnvelope(result.stdout)).toMatchObject({ data: null, errors: [{ code }] });
+    }
+  });
+
+  it("rejects --check together with --force before spawning flisk-export (#627)", async () => {
+    mocks.spawn.mockClear();
+    const root = createTempProject();
+    for (const [extra, json] of [
+      [[], false],
+      [["--json"], true],
+    ] as const) {
+      const result = await runCommandInProcess(
+        exportCommand,
+        ["compose", "--check", "--force", ...extra],
+        root,
+      );
+      expect(result.status).toBe(2);
+      if (json) {
+        expect(parseEnvelope(result.stdout)).toMatchObject({
+          data: null,
+          errors: [{ code: "USAGE" }],
+        });
+      } else {
+        expect(result.stderr).toContain("--check");
+        expect(result.stderr).toContain("--force");
+      }
+    }
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+
   it("runs the exporter from npm at an exact version, not from a git branch", () => {
     expect(EXPORT_PACKAGE).toMatch(/^@flisk-sh\/flisk-export@\d+\.\d+\.\d+$/);
   });
@@ -58,6 +145,20 @@ describe("flisk export", () => {
     expect(usage).toContain("render [dir]");
     expect(usage).toContain("wrangler [dir]");
     expect(usage).toContain("compose [dir]");
+  });
+
+  it("lists the sevalla target (#780) with its --resource and --location options", () => {
+    expect(exportCommand.description()).toContain("Sevalla Terraform");
+    const usage = exportCommand.registeredArguments[0]?.description ?? "";
+    expect(usage).toContain(
+      "sevalla [dir] [--resource <name>] [--location <id>] [--out <dir>] [--force]",
+    );
+  });
+
+  it("forwards sevalla and its options unchanged to flisk-export", () => {
+    const args = ["sevalla", "--resource", "api", "--location", "us-central1", "--out", "infra"];
+    const forwarded = exportInvocation(args, {}, "linux").args;
+    expect(forwarded.slice(forwarded.indexOf(EXPORT_PACKAGE))).toEqual([EXPORT_PACKAGE, ...args]);
   });
 
   it("forwards every argument, including flags, to flisk-export", () => {
@@ -93,6 +194,55 @@ describe("flisk export", () => {
     expect(inv.args).toEqual(["--yes", "./local.tgz", "render"]);
   });
 
+  it("finds the project directory of an export target, skipping option values", () => {
+    expect(exportProjectDir(["render"], "/cwd")).toBe("/cwd");
+    expect(exportProjectDir(["render", "--resource", "api", "--out", "o"], "/cwd")).toBe("/cwd");
+    expect(exportProjectDir(["compose", "--check", "sub"], "/cwd")).toMatch(/[\\/]cwd[\\/]sub$/);
+    expect(exportProjectDir(["render", "--help"], "/cwd")).toBeNull();
+    expect(exportProjectDir([], "/cwd")).toBeNull();
+    expect(exportProjectDir(["bogus"], "/cwd")).toBeNull();
+    expect(exportProjectDir(["sevalla", "--location", "us-central1"], "/cwd")).toBe("/cwd");
+    expect(exportProjectDir(["sevalla", "--location", "eu", "sub"], "/cwd")).toMatch(
+      /[\\/]cwd[\\/]sub$/,
+    );
+    expect(exportProjectDir(["sevalla", "--help"], "/cwd")).toBeNull();
+  });
+
+  it("resolves a symlink to a project subdirectory before looking for the project", () => {
+    const project = realpathSync(createTempProject());
+    const sub = join(project, "services", "api");
+    mkdirSync(sub, { recursive: true });
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "flisk-export-link-")));
+    const link = join(outside, "api-link");
+    try {
+      symlinkSync(sub, link, "junction");
+      expect(findProjectRoot(link)).toBeNull();
+      expect(findProjectRoot(canonicalDir(link))).toBe(project);
+      const missing = join(outside, "missing");
+      expect(canonicalDir(missing)).toBe(missing);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("follows a symlink before applying a `..` in the project directory argument", () => {
+    const project = realpathSync(createTempProject());
+    const sub = join(project, "services", "api");
+    mkdirSync(sub, { recursive: true });
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "flisk-export-dotdot-")));
+    const link = join(outside, "api-link");
+    try {
+      symlinkSync(sub, link, "junction");
+      const dir = exportProjectDir(["render", `${link}${sep}..`], outside);
+      expect(dir).toBe(join(project, "services"));
+      expect(findProjectRoot(canonicalDir(dir as string))).toBe(project);
+      const relative = exportProjectDir(["render", `api-link${sep}..`], outside);
+      expect(relative).toBe(join(project, "services"));
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("passes --dry-run through once", () => {
     expect(buildForwardedExportArgs(["render"], { dryRun: true })).toEqual(["render", "--dry-run"]);
     expect(buildForwardedExportArgs(["render", "--dry-run"], { dryRun: true })).toEqual([
@@ -103,7 +253,7 @@ describe("flisk export", () => {
   });
 
   it("runs the command through npx with the terminal and its arguments", async () => {
-    const dir = createTempDir();
+    const dir = createTempProject();
     mocks.spawn.mockImplementation(fakeSpawn({ code: 0 }).spawnFn);
     const result = await runCommandInProcess(
       exportCommand,
@@ -129,20 +279,13 @@ describe("flisk export", () => {
     expect(npxArgs(ok.calls[0][1] as string[])).toEqual(["--yes", EXPORT_PACKAGE, "render"]);
   });
 
-  it("says the package may be unavailable when the exporter exits non-zero", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const failed = fakeSpawn({ code: 1 });
-      expect(await runExport(["render"], failed.spawnFn, {})).toBe(1);
-      const printed = error.mock.calls.map((call) => String(call[0])).join("\n");
-      expect(printed).toContain(`${EXPORT_PACKAGE} exited with code 1`);
-      expect(printed).toContain("could not download it");
-    } finally {
-      error.mockRestore();
-    }
-  });
-
-  it.each([
+  it.each<{
+    name: string;
+    chunks: Array<string | Buffer>;
+    runner?: string;
+    runtime?: PackageRunnerRuntime;
+    showsNetworkHint: boolean;
+  }>([
     {
       name: "exporter input errors, including a split UTF-8 character",
       chunks: (() => {
@@ -226,35 +369,146 @@ describe("flisk export", () => {
       showsNetworkHint: false,
     },
     {
-      name: "network errors",
-      chunks: ["Error: getaddrinfo ENOTFOUND registry.npmjs.org\n"],
-      showsNetworkHint: true,
+      name: "an exporter validation message mentioning a network",
+      chunks: ["Error: unknown network 'private'\n"],
+      showsNetworkHint: false,
     },
     {
-      name: "lowercase error line that is still a network failure",
-      chunks: ["error: fetch failed\n"],
-      showsNetworkHint: true,
+      name: "an exporter error without a standard prefix",
+      chunks: ['No resource named "nope" was found\nResources found: db\n'],
+      showsNetworkHint: false,
     },
     {
-      name: "npm-style errors without an Error line",
+      name: "legacy npm package lookup failures",
       chunks: ["npm ERR! code E404\n"],
       showsNetworkHint: true,
     },
     {
-      name: "empty stderr after a non-zero exit (likely a failed download)",
-      chunks: [],
+      name: "modern npm network failure split across chunks with ANSI and CRLF",
+      chunks: ["npm \u001b[31merror\u001b[39m code ECONN", "REFUSED\r\n"],
       showsNetworkHint: true,
+    },
+    {
+      name: "npm could not find the package executable",
+      chunks: ["npm error could not determine executable to run\n"],
+      showsNetworkHint: true,
+    },
+    ...[
+      [429, "Too Many Requests"],
+      [500, "Internal Server Error"],
+      [502, "Bad Gateway"],
+      [503, "Service Unavailable"],
+      [504, "Gateway Timeout"],
+    ].map(([status, reason]) => ({
+      name: `npm registry HTTP ${status}`,
+      chunks: [
+        `npm error code E${status}\n`,
+        `npm error ${status} ${reason} - GET https://registry.npmjs.org/@flisk-sh%2fflisk-export\n`,
+      ],
+      showsNetworkHint: true,
+    })),
+    {
+      name: "an npm JSON response suffix after an encoded scoped package under a registry subpath",
+      chunks: [
+        "npm error code E429\n",
+        "npm error 429 Too Many Requests - GET https://registry.example/npm/%40flisk-sh%2Fflisk-export - Try again later\n",
+      ],
+      showsNetworkHint: true,
+    },
+    {
+      name: "an npm registry failure while downloading the export package tarball",
+      chunks: [
+        "npm error code E503\n",
+        "npm error 503 Service Unavailable - GET https://registry.example/npm/@flisk-sh/flisk-export/-/flisk-export-0.10.0.tgz\n",
+      ],
+      showsNetworkHint: true,
+    },
+    {
+      name: "an npm registry failure for a different scoped package",
+      chunks: [
+        "npm error code E503\n",
+        "npm error 503 Service Unavailable - GET https://registry.example/npm/@other-scope/flisk-export\n",
+      ],
+      showsNetworkHint: false,
+    },
+    {
+      name: "an HTTP error reported by the exporter despite an npm code line",
+      chunks: [
+        "npm error code E503\n",
+        "Error: 503 Service Unavailable - GET https://example.com\n",
+      ],
+      showsNetworkHint: false,
+    },
+    {
+      name: "Bun could not resolve the export package",
+      chunks: [`error: ${EXPORT_PACKAGE} failed to resolve\n`],
+      runner: "bunx",
+      showsNetworkHint: true,
+    },
+    {
+      name: "Bun could not find the package executable",
+      chunks: ["error: could not determine executable to run for package @flisk-sh/flisk-export\n"],
+      runner: "bunx",
+      showsNetworkHint: true,
+    },
+    {
+      name: "an executable error for another package under Bun",
+      chunks: ["error: could not determine executable to run for package something-else\n"],
+      runner: "bunx",
+      showsNetworkHint: false,
+    },
+    {
+      name: "a Bun diagnostic under npx",
+      chunks: [`error: ${EXPORT_PACKAGE} failed to resolve\n`],
+      showsNetworkHint: false,
+    },
+    {
+      name: "an npm diagnostic under Bun",
+      chunks: ["npm error code E404\n"],
+      runner: "bunx",
+      showsNetworkHint: false,
+    },
+    {
+      name: "a cmd launcher diagnostic under a direct npx invocation",
+      chunks: ["'npx.cmd' is not recognized as an internal or external command,\r\n"],
+      runtime: { platform: "linux" as const },
+      showsNetworkHint: false,
+    },
+    {
+      name: "a cmd launcher diagnostic when npx.cmd runs through cmd.exe",
+      chunks: ["'npx.cmd' is not recognized as an internal or external command,\r\n"],
+      runtime: { platform: "win32" as const, execPath: "C:\\tools\\flisk.exe", comSpec: "cmd.exe" },
+      showsNetworkHint: true,
+    },
+    {
+      name: "an ambiguous bare fetch error",
+      chunks: ["error: fetch failed\n"],
+      showsNetworkHint: false,
+    },
+    {
+      name: "an npm error unrelated to fetching or starting the export package",
+      chunks: ["npm error code ELIFECYCLE\n"],
+      showsNetworkHint: false,
+    },
+    {
+      name: "a silent non-zero exit",
+      chunks: [],
+      showsNetworkHint: false,
     },
   ])(
     "classifies $name while forwarding stderr chunks unchanged",
-    async ({ chunks, showsNetworkHint }) => {
+    async ({ chunks, runner, runtime, showsNetworkHint }) => {
+      const runnerPath = runner === "bunx" ? createTempProject() : "";
+      if (runnerPath) {
+        writeFileSync(join(runnerPath, process.platform === "win32" ? "bunx.exe" : "bunx"), "");
+      }
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
       try {
         const failed = fakeSpawn({ code: 1, stderr: chunks });
-        expect(await runExport(["render"], failed.spawnFn, {})).toBe(1);
+        expect(await runExport(["render"], failed.spawnFn, { PATH: runnerPath }, runtime)).toBe(1);
         const printed = error.mock.calls.map((call) => String(call[0])).join("\n");
-        expect(printed.includes("could not download it")).toBe(showsNetworkHint);
+        expect(printed.includes("FLISK_EXPORT_PACKAGE")).toBe(showsNetworkHint);
         expect(stderr.mock.calls.map(([chunk]) => chunk)).toEqual(
           chunks.map((chunk) => (Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))),
         );
@@ -277,6 +531,305 @@ describe("flisk export", () => {
       expect(error.mock.calls).toHaveLength(1);
     } finally {
       error.mockRestore();
+    }
+  });
+});
+
+describe("compose --check on a file that was never generated (#122)", () => {
+  const makeProject = () => {
+    const tmp = createTempDir();
+    fs.mkdirSync(path.join(tmp, ".flisk"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, ".flisk", "project.json"), '{"project":{"name":"t"}}\n');
+    return { tmp, fs, path };
+  };
+
+  it.each([
+    ["linux", "'my app'", "'build output'"],
+    ["win32", "'my app'", "'build output'"],
+  ] as const)("quotes a project and output directory with spaces on %s", (platform, dir, out) => {
+    const { tmp, fs, path } = makeProject();
+    fs.cpSync(path.join(tmp, ".flisk"), path.join(tmp, "my app", ".flisk"), { recursive: true });
+    const hint = (args: string[]) => composeCheckFile(args, tmp, platform)?.hint;
+    expect(hint(["compose", "my app", "--check", "--out", "build output"])).toBe(
+      `-> Run flisk export compose ${dir} --out ${out} to create it, then commit it`,
+    );
+    expect(hint(["compose", "my app", "--check", "--out=build output"])).toBe(
+      `-> Run flisk export compose ${dir} --out=${out} to create it, then commit it`,
+    );
+  });
+
+  it("keeps a literal $ in a directory name when the hint is read by PowerShell (#503)", () => {
+    // PowerShell is not installed on the Linux/macOS CI runners, so the test records
+    // argv with a small parser that follows PowerShell's argument parsing rules:
+    // single-quoted strings are literal ('' is an escaped quote), double-quoted
+    // strings expand $variables, and a backtick escapes the next character. With
+    // $fliskLabel defined, as in the review, double quotes would mangle the name.
+    const recordPowerShellArgv = (command: string, variables: Record<string, string>): string[] => {
+      const argv: string[] = [];
+      let current = "";
+      let hasCurrent = false;
+      const push = () => {
+        if (hasCurrent) argv.push(current);
+        current = "";
+        hasCurrent = false;
+      };
+      const expand = (text: string, at: number): number => {
+        const name = /^\$([A-Za-z_][A-Za-z0-9_]*)/.exec(text.slice(at))?.[1];
+        if (name === undefined) {
+          current += "$";
+          return at + 1;
+        }
+        current += variables[name] ?? "";
+        return at + name.length + 1;
+      };
+      let i = 0;
+      while (i < command.length) {
+        const ch = command[i] as string;
+        if (ch === " " || ch === "\t") {
+          push();
+          i += 1;
+        } else if (ch === "'") {
+          hasCurrent = true;
+          i += 1;
+          while (i < command.length) {
+            if (command[i] === "'") {
+              if (command[i + 1] === "'") {
+                current += "'";
+                i += 2;
+              } else {
+                i += 1;
+                break;
+              }
+            } else {
+              current += command[i];
+              i += 1;
+            }
+          }
+        } else if (ch === '"') {
+          hasCurrent = true;
+          i += 1;
+          while (i < command.length) {
+            const c = command[i] as string;
+            if (c === '"') {
+              if (command[i + 1] === '"') {
+                current += '"';
+                i += 2;
+              } else {
+                i += 1;
+                break;
+              }
+            } else if (c === "`" && i + 1 < command.length) {
+              current += command[i + 1];
+              i += 2;
+            } else if (c === "$") {
+              i = expand(command, i);
+            } else {
+              current += c;
+              i += 1;
+            }
+          }
+        } else if (ch === "`" && i + 1 < command.length) {
+          current += command[i + 1];
+          hasCurrent = true;
+          i += 2;
+        } else if (ch === "$") {
+          hasCurrent = true;
+          i = expand(command, i);
+        } else {
+          current += ch;
+          hasCurrent = true;
+          i += 1;
+        }
+      }
+      push();
+      return argv;
+    };
+
+    const { tmp, fs, path } = makeProject();
+    fs.cpSync(path.join(tmp, ".flisk"), path.join(tmp, "build $fliskLabel", ".flisk"), {
+      recursive: true,
+    });
+    const hint = (args: string[]) => composeCheckFile(args, tmp, "win32")?.hint;
+    expect(hint(["compose", "build $fliskLabel", "--check", "--out", "out $x"])).toBe(
+      "-> Run flisk export compose 'build $fliskLabel' --out 'out $x' to create it, then commit it",
+    );
+    expect(hint(["compose", "build $fliskLabel", "--check", "--out=out $x"])).toBe(
+      "-> Run flisk export compose 'build $fliskLabel' --out='out $x' to create it, then commit it",
+    );
+    // The printed command, passed to PowerShell with $fliskLabel defined, must still
+    // hand the recorder the original directory names.
+    const variables = { fliskLabel: "expanded", x: "expanded" };
+    for (const args of [
+      ["compose", "build $fliskLabel", "--check", "--out", "out $x"],
+      ["compose", "build $fliskLabel", "--check", "--out=out $x"],
+    ]) {
+      const printed = hint(args) as string;
+      const command = printed.replace(/^-> Run /, "").replace(/ to create it, then commit it$/, "");
+      expect(recordPowerShellArgv(command, variables)).toEqual([
+        "flisk",
+        "export",
+        "compose",
+        "build $fliskLabel",
+        ...(args.includes("--out") ? ["--out", "out $x"] : ["--out=out $x"]),
+      ]);
+    }
+  });
+
+  it("resolves the compose file under <project>/.autogenerated", () => {
+    const { tmp, path } = makeProject();
+    expect(composeCheckFile(["compose", "--check"], tmp)).toEqual({
+      file: path.join(tmp, ".autogenerated", "docker-compose.yml"),
+      shown: ".autogenerated/docker-compose.yml",
+      hint: "-> Run flisk export compose to create it, then commit it",
+    });
+    expect(composeCheckFile(["compose", ".", "--check"], tmp)).toEqual({
+      file: path.join(tmp, ".autogenerated", "docker-compose.yml"),
+      shown: ".autogenerated/docker-compose.yml",
+      hint: "-> Run flisk export compose . to create it, then commit it",
+    });
+    expect(composeCheckFile(["compose", "--check", "--out", "out"], tmp)).toEqual({
+      file: path.join(tmp, "out", "docker-compose.yml"),
+      shown: "out/docker-compose.yml",
+      hint: "-> Run flisk export compose --out out to create it, then commit it",
+    });
+    expect(composeCheckFile(["compose", "--check", "--out=out"], tmp)).toEqual({
+      file: path.join(tmp, "out", "docker-compose.yml"),
+      shown: "out/docker-compose.yml",
+      hint: "-> Run flisk export compose --out=out to create it, then commit it",
+    });
+  });
+
+  it("follows a link before applying .., so the linked project is checked (#122)", () => {
+    const tmp = createTempDir();
+    const projectB = path.join(tmp, "B");
+    fs.mkdirSync(path.join(projectB, ".flisk"), { recursive: true });
+    fs.writeFileSync(path.join(projectB, ".flisk", "project.json"), '{"project":{"name":"b"}}\n');
+    fs.mkdirSync(path.join(projectB, ".autogenerated"), { recursive: true });
+    fs.writeFileSync(path.join(projectB, ".autogenerated", "docker-compose.yml"), "current\n");
+    fs.mkdirSync(path.join(projectB, "sub"), { recursive: true });
+    const projectA = path.join(tmp, "A");
+    fs.mkdirSync(path.join(projectA, ".flisk"), { recursive: true });
+    fs.writeFileSync(path.join(projectA, ".flisk", "project.json"), '{"project":{"name":"a"}}\n');
+    fs.symlinkSync(path.join(projectB, "sub"), path.join(projectA, "link"), "junction");
+    expect(composeCheckFile(["compose", "link/..", "--check"], projectA)?.file).toBe(
+      path.join(projectB, ".autogenerated", "docker-compose.yml"),
+    );
+  });
+
+  it("reports the linked project's missing file as not generated (#122)", async () => {
+    const tmp = createTempDir();
+    const projectB = path.join(tmp, "B");
+    fs.mkdirSync(path.join(projectB, ".flisk"), { recursive: true });
+    fs.writeFileSync(path.join(projectB, ".flisk", "project.json"), '{"project":{"name":"b"}}\n');
+    fs.mkdirSync(path.join(projectB, "sub"), { recursive: true });
+    const projectA = path.join(tmp, "A");
+    fs.mkdirSync(path.join(projectA, ".flisk"), { recursive: true });
+    fs.writeFileSync(path.join(projectA, ".flisk", "project.json"), '{"project":{"name":"a"}}\n');
+    fs.symlinkSync(path.join(projectB, "sub"), path.join(projectA, "link"), "junction");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cwd = process.cwd();
+    process.chdir(projectA);
+    try {
+      const spawned = fakeSpawn({ code: 0 });
+      expect(await runExport(["compose", "link/..", "--check"], spawned.spawnFn, {})).toBe(1);
+      expect(spawned.calls).toHaveLength(0);
+      expect(error.mock.calls.map((call) => String(call[0]))).toEqual([
+        "Error: ../B/.autogenerated/docker-compose.yml does not exist yet",
+        "-> Run flisk export compose link/.. to create it, then commit it",
+      ]);
+    } finally {
+      error.mockRestore();
+      process.chdir(cwd);
+    }
+  });
+
+  it("preserves the project and output directory in the generation hint (#122)", async () => {
+    const { tmp } = makeProject();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cwd = process.cwd();
+    process.chdir(tmp);
+    try {
+      const spawned = fakeSpawn({ code: 0 });
+      expect(
+        await runExport(["compose", ".", "--check", "--out", "out"], spawned.spawnFn, {}),
+      ).toBe(1);
+      expect(spawned.calls).toHaveLength(0);
+      expect(error.mock.calls.map((call) => String(call[0]))).toEqual([
+        "Error: out/docker-compose.yml does not exist yet",
+        "-> Run flisk export compose . --out out to create it, then commit it",
+      ]);
+    } finally {
+      error.mockRestore();
+      process.chdir(cwd);
+    }
+  });
+
+  it("puts the missing-file error and hint in the --json envelope (#122)", async () => {
+    const { tmp } = makeProject();
+    const result = await runCommandInProcess(exportCommand, ["compose", "--check", "--json"], tmp);
+    expect(result.status).toBe(1);
+    expect(parseEnvelope(result.stdout)).toMatchObject({
+      errors: [
+        {
+          code: "EXPORT_FAILED",
+          message: ".autogenerated/docker-compose.yml does not exist yet",
+          suggestions: ["Run flisk export compose to create it, then commit it"],
+        },
+      ],
+    });
+  });
+
+  it("returns null when the run is not compose --check, or there is no project", () => {
+    const { tmp } = makeProject();
+    expect(composeCheckFile(["compose"], tmp)).toBeNull();
+    expect(composeCheckFile(["render", "--check"], tmp)).toBeNull();
+    expect(composeCheckFile(["compose", "--check"], createTempDir())).toBeNull();
+  });
+
+  it("reports a missing file as not generated and never runs the exporter", async () => {
+    const { tmp } = makeProject();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cwd = process.cwd();
+    process.chdir(tmp);
+    try {
+      const spawned = fakeSpawn({ code: 0 });
+      expect(await runExport(["compose", "--check"], spawned.spawnFn, {})).toBe(1);
+      expect(spawned.calls).toHaveLength(0);
+      expect(error.mock.calls.map((call) => String(call[0]))).toEqual([
+        "Error: .autogenerated/docker-compose.yml does not exist yet",
+        "-> Run flisk export compose to create it, then commit it",
+      ]);
+    } finally {
+      error.mockRestore();
+      process.chdir(cwd);
+    }
+  });
+
+  it("still runs the exporter when the file exists, so a stale file stays 'out of date'", async () => {
+    const { tmp, fs, path } = makeProject();
+    fs.mkdirSync(path.join(tmp, ".autogenerated"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, ".autogenerated", "docker-compose.yml"), "stale\n");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const cwd = process.cwd();
+    process.chdir(tmp);
+    try {
+      const spawned = fakeSpawn({
+        code: 1,
+        stderr: [
+          "Error: .autogenerated/docker-compose.yml is out of date\n",
+          "-> Run `flisk export compose --force` and commit the result\n",
+        ],
+      });
+      expect(await runExport(["compose", "--check"], spawned.spawnFn, {})).toBe(1);
+      expect(spawned.calls).toHaveLength(1);
+      expect(error.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain(
+        "does not exist yet",
+      );
+    } finally {
+      error.mockRestore();
+      stderr.mockRestore();
+      process.chdir(cwd);
     }
   });
 });

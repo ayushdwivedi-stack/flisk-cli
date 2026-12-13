@@ -26,5 +26,9 @@ it("rejects a stack for a bare Node project, which has none", () => {
   );
   const result = runFlisk(["status", "--stack", "shop", "--json"], { cwd });
   expect(result.status).not.toBe(0);
-  expect(result.stdout + result.stderr).toContain('Unknown stack "shop"');
+  // #700: an unknown --stack reports STACK_NOT_FOUND, like stacks, networks, resources and up.
+  expect(parseEnvelope(result.stdout).errors[0]).toMatchObject({
+    code: "STACK_NOT_FOUND",
+    message: 'Stack "shop" not found',
+  });
 });

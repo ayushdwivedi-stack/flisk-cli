@@ -8,6 +8,7 @@ import {
   checkWindowsDockerMode,
   checkWindowsHostConfiguration,
   checkWindowsRuntimeTools,
+  createTempProject,
   describe,
   doctorCommand,
   expect,
@@ -89,6 +90,81 @@ describe("doctor native Windows diagnostics", () => {
     } finally {
       process.chdir(originalCwd);
       rmSync(outsideProject, { recursive: true, force: true });
+      if (platformDescriptor) Object.defineProperty(process, "platform", platformDescriptor);
+      exit.mockRestore();
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
+
+  it("reports a local service whose command program is missing in --json (#597)", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { exit } = captureExit();
+    const originalCwd = process.cwd();
+    const root = createTempProject({
+      stacks: {
+        main: {
+          api: {
+            appType: "backend",
+            port: 4000,
+            command: "flisk-nonexistent-program-597 run .",
+          },
+        },
+      },
+    });
+
+    try {
+      process.chdir(root);
+      Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
+      await expect(doctorCommand.parseAsync(["--json"], { from: "user" })).rejects.toThrow(/exit/);
+      expect(exit).toHaveBeenCalledWith(1);
+
+      const raw = String(log.mock.calls.find((call) => String(call[0]).startsWith("{"))?.[0]);
+      const report = JSON.parse(raw);
+      const serviceCommands = report.data.checks.find(
+        (check: CheckResult) => check.name === "Service commands",
+      );
+      expect(serviceCommands?.didPass).toBe(false);
+      expect(serviceCommands?.message).toContain("api:");
+      expect(serviceCommands?.message).toContain("flisk-nonexistent-program-597");
+      expect(serviceCommands?.fix).toContain("Install the program");
+    } finally {
+      process.chdir(originalCwd);
+      rmSync(root, { recursive: true, force: true });
+      if (platformDescriptor) Object.defineProperty(process, "platform", platformDescriptor);
+      exit.mockRestore();
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
+
+  it("passes the Service commands check when the program is installed (#597)", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { exit } = captureExit();
+    const originalCwd = process.cwd();
+    const root = createTempProject({
+      stacks: { main: { api: { appType: "backend", port: 4000, command: "node server.js" } } },
+    });
+
+    try {
+      process.chdir(root);
+      Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
+      await expect(doctorCommand.parseAsync(["--json"], { from: "user" })).rejects.toThrow(/exit/);
+
+      const raw = String(log.mock.calls.find((call) => String(call[0]).startsWith("{"))?.[0]);
+      const report = JSON.parse(raw);
+      const serviceCommands = report.data.checks.find(
+        (check: CheckResult) => check.name === "Service commands",
+      );
+      expect(serviceCommands?.didPass).toBe(true);
+      expect(serviceCommands?.message).toContain("Every service command");
+    } finally {
+      process.chdir(originalCwd);
+      rmSync(root, { recursive: true, force: true });
       if (platformDescriptor) Object.defineProperty(process, "platform", platformDescriptor);
       exit.mockRestore();
       log.mockRestore();

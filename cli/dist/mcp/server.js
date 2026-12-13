@@ -5,6 +5,7 @@
  * what a tools-only server needs: initialize, ping, tools/list and tools/call. Keeping it dependency-free keeps the
  * published CLI small; the protocol surface used here is stable across the listed protocol versions.
  */
+import { createMachineEnvelope } from "../utils/machine-output.js";
 export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const ERROR = {
     parse: -32700,
@@ -17,6 +18,17 @@ function reply(id, result) {
 }
 function fail(id, code, message) {
     return JSON.stringify({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+}
+/**
+ * An isError tool result with the same `--json` envelope CLI-originated errors carry (schemaVersion, data, errors), so a
+ * client reads one error shape whichever check caught the problem (#186).
+ */
+function toolError(id, text, error) {
+    return reply(id, {
+        content: [{ type: "text", text }],
+        structuredContent: createMachineEnvelope(null, [error]),
+        isError: true,
+    });
 }
 /** Names callers use for the same idea; `logs` takes `services` where other tools take `resource` or `name`. */
 const SYNONYM_GROUPS = [
@@ -136,7 +148,7 @@ export function createMcpServer(allTools, info, policy) {
                 const blocked = typeof name === "string" && !tool ? refused.get(name) : undefined;
                 if (blocked && policy) {
                     const text = policy.refusal(blocked);
-                    return reply(message.id, { content: [{ type: "text", text }], isError: true });
+                    return toolError(message.id, text, { code: "REFUSED", message: text, suggestions: [] });
                 }
                 if (name === undefined) {
                     return fail(message.id, ERROR.invalidParams, "name is required (string)");
@@ -150,9 +162,10 @@ export function createMcpServer(allTools, info, policy) {
                 }
                 const unknownMessage = unknownArgumentsMessage(tool.inputSchema, (args ?? {}));
                 if (unknownMessage) {
-                    return reply(message.id, {
-                        content: [{ type: "text", text: unknownMessage }],
-                        isError: true,
+                    return toolError(message.id, unknownMessage, {
+                        code: "USAGE",
+                        message: unknownMessage,
+                        suggestions: [],
                     });
                 }
                 try {
@@ -171,14 +184,11 @@ export function createMcpServer(allTools, info, policy) {
                     const hints = Array.isArray(suggestions)
                         ? suggestions.filter((s) => typeof s === "string")
                         : [];
-                    return reply(message.id, {
-                        content: [
-                            {
-                                type: "text",
-                                text: hints.length > 0 ? `${text}\n${hints.map((s) => `- ${s}`).join("\n")}` : text,
-                            },
-                        ],
-                        isError: true,
+                    const code = error?.code;
+                    return toolError(message.id, hints.length > 0 ? `${text}\n${hints.map((s) => `- ${s}`).join("\n")}` : text, {
+                        code: typeof code === "string" && code ? code : "COMMAND_FAILED",
+                        message: text,
+                        suggestions: hints,
                     });
                 }
             }

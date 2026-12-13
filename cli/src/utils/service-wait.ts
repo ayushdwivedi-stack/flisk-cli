@@ -45,6 +45,8 @@ export interface ServiceWaitDeps {
   snapshot: () => Promise<ServiceWaitSnapshot> | ServiceWaitSnapshot;
   /** The log tails `up --wait` prints, fetched only when the wait ends without being ready. */
   fetchLogTails?: (names: readonly string[]) => Promise<UnhealthyLogTail[]>;
+  /** Services a wait for the whole project does not hold for when nothing runs them (deferred ones). */
+  mayBeStopped?: ReadonlySet<string>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   intervalMs?: number;
@@ -101,6 +103,14 @@ function statesOf(
   return services;
 }
 
+function healthyHeadline(services: readonly WaitServiceState[]): string {
+  const healthy = services.filter((service) => service.status === "ready").length;
+  if (healthy !== services.length) {
+    return `${healthy} of ${formatCount(services.length, "service")} are healthy.`;
+  }
+  return healthy === 1 ? "1 service is healthy." : `All ${healthy} services are healthy.`;
+}
+
 function outcome(
   state: ServiceWaitState,
   snapshot: ServiceWaitSnapshot,
@@ -113,7 +123,7 @@ function outcome(
   const services = statesOf(snapshot, selected, failures);
   const message =
     state === "ready"
-      ? `All ${formatCount(services.length, "service")} are healthy.`
+      ? healthyHeadline(services)
       : state === "failed"
         ? `${formatCount(failures.length, "service")} failed: ${failures.map((failure) => failure.name).join(", ")}`
         : state === "timeout"
@@ -176,11 +186,22 @@ export async function waitForServices(
     last = await deps.snapshot();
     const failures = failuresOf(last, selected);
     const notReady = strictNotReady(selected, last.states);
+    // `up --only` leaves the other services stopped: they are not healthy, so they are not ready.
+    const stopped = selected
+      .map((resource) => resource.name)
+      .filter(
+        (name) =>
+          last.states[name]?.status === "stopped" &&
+          (requested.length > 0 || !deps.mayBeStopped?.has(name)),
+      );
     const unhealthy = [
-      ...new Set([...failures.map((failure) => failure.name), ...(notReady ?? [])]),
+      ...new Set([...failures.map((failure) => failure.name), ...(notReady ?? []), ...stopped]),
     ];
     const ready =
-      failures.length === 0 && notReady?.length === 0 && last.readiness?.ready !== false;
+      failures.length === 0 &&
+      notReady !== null &&
+      unhealthy.length === 0 &&
+      last.readiness?.ready !== false;
 
     if (ready) return outcome("ready", last, selected, failures, unhealthy, timeoutSeconds);
     if (failures.length > 0) {

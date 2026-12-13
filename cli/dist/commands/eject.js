@@ -11,6 +11,7 @@ import { runJsonCommand } from "../utils/json-command.js";
 import { isNativeContainerService } from "../utils/native-container.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { addProjectOption } from "../utils/project-resolution.js";
 import { discoverResourcesFromRoot } from "../utils/services.js";
 // Same location `flisk up` hands to Tilt (see getTiltfilePath in utils/tilt.ts), relative to the project root.
 export const TILTFILE_RELATIVE_PATH = ".flisk/.flisk-out/Tiltfile";
@@ -138,7 +139,7 @@ function localServiceRows(resources) {
         return [];
     });
 }
-export const ejectCommand = attachNoPositionalHint(addYesOption(new Command("eject")))
+export const ejectCommand = addProjectOption(attachNoPositionalHint(addYesOption(new Command("eject"))), "eject")
     .description("Write EJECTED.md describing the generated Tilt files (copies and generates nothing; they stay in .flisk/.flisk-out/)")
     .option("--dry-run", "List the generated files and what would be written, without changing the project", false)
     .option("--ignore-version", "Continue even if the CLI does not match the project's version requirements", false)

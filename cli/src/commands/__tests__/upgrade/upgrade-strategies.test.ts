@@ -12,7 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LEGACY_PACKAGE } from "../../../utils/cli-command.js";
 
-import { createGitHubReleaseFetch, gitRebuildExecHandler, loadUpgrade, m } from "./test-support.js";
+import {
+  createGitHubReleaseFetch,
+  gitRebuildExecHandler,
+  loadUpgrade,
+  m,
+  stubBinaryOnPath,
+} from "./test-support.js";
 
 vi.doMock("node:child_process", () => m.childProcessMock);
 vi.doMock("sigstore", () => m.sigstoreMock);
@@ -333,17 +339,55 @@ describe("upgradeAllInstallations", () => {
     }
   });
 
-  it("updates binary when installed version is older than latest release tag", async () => {
-    const fakeBin = join(tempDir, "flisk");
-    writeFileSync(fakeBin, "ELF");
-    m.findAllOnPathMock.mockReturnValue([fakeBin]);
-    m.findOnPathMock.mockReturnValue(null);
-    m.execFileSyncMock.mockImplementation((cmd: string, args: string[]) => {
-      if (cmd === "file") return "ELF 64-bit executable";
-      if (args?.[0] === "version") return "1.3.0\n";
-      return "";
-    });
+  it("does not replace a binary that is newer than the latest release (#275)", async () => {
+    stubBinaryOnPath(tempDir, "1.4.78");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ tag_name: "v1.4.75" }) }),
+    );
 
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const ok = await upgrade.upgradeAllInstallations(false);
+      expect(ok).toBe(true);
+      const text = logSpy.mock.calls.flat().join(" ");
+      expect(text).toContain("is newer than the latest release (1.4.75)");
+      expect(text).not.toContain("Updating");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("replaces a binary that is newer than the latest release when forced (#275)", async () => {
+    stubBinaryOnPath(tempDir, "1.4.78");
+    m.sigstoreVerifyMock.mockReset();
+    m.sigstoreVerifyMock.mockResolvedValue({ identity: { subjectAlternativeName: SIGNER } });
+    const sumsText = `${sha256("fake-bin")}  flisk-darwin-arm64\n${sha256("fake-engine")}  flisk-cli-engine.tar.gz`;
+    vi.stubGlobal(
+      "fetch",
+      createGitHubReleaseFetch({
+        tag: "v1.4.75",
+        sumsText,
+        includeChecksumsArrayBuffer: true,
+        includeSigstoreMetadata: true,
+      }),
+    );
+
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const ok = await upgrade.upgradeAllInstallations(false, true);
+      expect(ok).toBe(true);
+      const text = logSpy.mock.calls.flat().join(" ");
+      expect(text).not.toContain("is newer than the latest release");
+      expect(text).toContain("Updating");
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("updates binary when installed version is older than latest release tag", async () => {
+    const fakeBin = stubBinaryOnPath(tempDir, "1.3.0");
     m.sigstoreVerifyMock.mockReset();
     m.sigstoreVerifyMock.mockResolvedValue({ identity: { subjectAlternativeName: SIGNER } });
     const binarySha = sha256("fake-bin");

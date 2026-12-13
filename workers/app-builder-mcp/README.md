@@ -15,6 +15,8 @@ node --test        # tests
 npx wrangler@4 deploy
 ```
 
+A merge to main that touches this folder deploys it by itself: `.github/workflows/deploy-app-builder-mcp.yml` runs the tests, deploys with the same command and checks `https://build.flisk.si/health`. It needs the repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit) and `CLOUDFLARE_ACCOUNT_ID`, and fails rather than skipping when either is missing. To ship a commit that never touched the folder or to repair a missed deploy, run that workflow by hand in the Actions tab.
+
 ## Hosts
 
 `build.flisk.si` is the address. `mcp.flisk.sh` still answers the same worker until the Claude directory listing is approved with the new address. `mcp.flisk.si` is the Pages MCP server, not this one.

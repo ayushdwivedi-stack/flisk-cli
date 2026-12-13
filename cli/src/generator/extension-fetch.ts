@@ -204,6 +204,13 @@ async function fetchPremiumBundle(
  * free engine at destDir. Best-effort: returns false (never throws) if
  * there's no key configured, the key doesn't grant anything, or the fetch
  * fails - the caller should keep going with the free engine either way.
+ *
+ * Returns true only when the overlay actually changes at least one file. A
+ * file whose premium content is identical to what is already staged is
+ * left alone, and a run that changes nothing prints nothing about
+ * unlocking: the overlaid files live in the git-ignored engine output, so
+ * a file count here can never match the tracked files the project changed
+ * (#148) and is not printed at all.
  */
 export async function applyPremiumOverlay(
   projectRoot: string,
@@ -240,24 +247,28 @@ export async function applyPremiumOverlay(
     mkdirSync(extractDir, { recursive: true });
     extractTarball(readFileSync(tarballPath), extractDir);
 
-    let applied = 0;
+    let mapped = 0;
     const missing: string[] = [];
+    const changed: string[] = [];
     for (const [src, dest] of Object.entries(PREMIUM_PATH_MAP)) {
       const from = join(extractDir, src);
       if (!existsSync(from)) {
         missing.push(src);
         continue;
       }
+      mapped++;
       const to = join(destDir, dest);
+      const next = readFileSync(from);
+      if (existsSync(to) && readFileSync(to).equals(next)) continue;
       mkdirSync(join(to, ".."), { recursive: true });
-      writeFileSync(to, readFileSync(from));
-      applied++;
+      writeFileSync(to, next);
+      changed.push(dest);
     }
 
     const sablierPath = join(extractDir, "networking/sablier_container_cycle.star");
     if (diagnostics) {
       writeOverlayInfo(
-        `🔎 Premium bundle contents: mapped=${applied}/${Object.keys(PREMIUM_PATH_MAP).length}; sablier_overlay=${existsSync(sablierPath) ? "present" : "MISSING"}`,
+        `🔎 Premium bundle contents: mapped=${mapped}/${Object.keys(PREMIUM_PATH_MAP).length}; sablier_overlay=${existsSync(sablierPath) ? "present" : "MISSING"}`,
         options,
       );
     }
@@ -272,11 +283,11 @@ export async function applyPremiumOverlay(
       );
     }
 
-    if (applied > 0) {
-      writeOverlaySuccess(
-        `✓ Premium resources unlocked (${applied} file${applied === 1 ? "" : "s"})`,
-        options,
-      );
+    if (diagnostics && changed.length > 0) {
+      writeOverlayInfo(`🔎 Premium resources changed: ${changed.join(", ")}`, options);
+    }
+    if (changed.length > 0) {
+      writeOverlaySuccess("✓ Premium resources unlocked", options);
       return true;
     }
     return false;

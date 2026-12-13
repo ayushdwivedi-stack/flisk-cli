@@ -2,6 +2,7 @@ import type { ValidationResult } from "../types/index.js";
 export declare const KEBAB_CASE_REGEX: RegExp;
 export declare const WINDOWS_RESERVED: RegExp;
 export declare const MAX_NAME_LENGTH = 63;
+export declare const MAX_RESOURCE_NAME_LENGTH = 59;
 /**
  * Fixed Tilt/Compose names Flisk registers for its own stack. A resource with one of these names collides with the stack
  * later in `flisk up` (the traceback from `docker_compose(...)` in apply_compose_resource_registration.star is what #3840

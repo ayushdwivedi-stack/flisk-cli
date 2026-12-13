@@ -152,6 +152,10 @@ const store = {
       return false;
     }
   },
+  find(sessionId: string): Checkpoint | null {
+    const file = join(STATE_DIR, sessionId + '.json');
+    return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+  },
   load(sessionId: string): Checkpoint {
     const file = join(STATE_DIR, sessionId + '.json');
     return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { sessionId, messages: [] };
@@ -224,14 +228,17 @@ const store = {
       return false;
     }
   },
+  async find(sessionId: string): Promise<Checkpoint | null> {
+    const c = await getClient();
+    const res = await c.query('SELECT messages, tool_calls FROM flisk_agent_sessions WHERE session_id = $1', [sessionId]);
+    if (res.rows.length > 0 && res.rows[0].messages) {
+      return { sessionId, messages: res.rows[0].messages, toolCalls: res.rows[0].tool_calls ?? [] };
+    }
+    return null;
+  },
   async load(sessionId: string): Promise<Checkpoint> {
     try {
-      const c = await getClient();
-      const res = await c.query('SELECT messages, tool_calls FROM flisk_agent_sessions WHERE session_id = $1', [sessionId]);
-      if (res.rows.length > 0 && res.rows[0].messages) {
-        return { sessionId, messages: res.rows[0].messages, toolCalls: res.rows[0].tool_calls ?? [] };
-      }
-      return { sessionId, messages: [], toolCalls: [] };
+      return (await this.find(sessionId)) ?? { sessionId, messages: [], toolCalls: [] };
     } catch (err) {
       console.error('[agent] load checkpoint failed:', err);
       return { sessionId, messages: [], toolCalls: [] };
@@ -452,7 +459,9 @@ function serverTurnSection(name) {
     if (url.pathname === '/session' && req.method === 'GET') {
       const sessionId = String(req.headers['x-session-id'] ?? '');
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return sendJson(res, 400, { error: 'x-session-id header is required' });
-      const checkpoint = await store.load(sessionId);
+      const checkpoint = await store.find(sessionId);
+      if (!checkpoint) return sendJson(res, 404, { error: 'session_not_found', sessionId });
+      res.setHeader('x-session-exists', 'true');
       return sendJson(res, 200, {
         sessionId,
         turns: checkpoint.messages.length / 2,

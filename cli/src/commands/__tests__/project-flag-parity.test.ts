@@ -1,10 +1,15 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createProgram } from "../../program.js";
 import { createTempProject, parseEnvelope, runFlisk } from "../../test-support/index.js";
-import { absoluteProjectArgs } from "../../utils/project-resolution.js";
+import {
+  absoluteProjectArgs,
+  PROJECT_OPTION_DESCRIPTION,
+  PROJECT_OPTION_FLAGS,
+} from "../../utils/project-resolution.js";
 
 function projectJsonFixture(name: string): Record<string, unknown> {
   return {
@@ -283,4 +288,41 @@ describe("shared --project option parity", () => {
       expect(text, `${name} help`).toContain(flag);
     }
   });
+
+  it("never creates a project directory when --project points to a missing folder (#726)", () => {
+    const program = createProgram();
+    // Every visible --project option across commands selects an existing project (never creates/clones).
+    const allCommands = [...program.commands, ...program.commands.flatMap((cmd) => cmd.commands)];
+    for (const cmd of allCommands) {
+      const opt = cmd.options.find((candidate) => candidate.long === "--project");
+      if (!opt) continue;
+      expect(opt.flags, `${cmd.name()} --project flags`).not.toContain("<dir>");
+      expect(opt.description.toLowerCase(), `${cmd.name()} --project description`).not.toMatch(
+        /\b(clone|create)\b/,
+      );
+    }
+    const osOption = program.commands
+      .find((cmd) => cmd.name() === "os")
+      ?.options.find((candidate) => candidate.long === "--project");
+    expect(osOption?.flags).toBe(PROJECT_OPTION_FLAGS);
+    expect(osOption?.description).toBe(PROJECT_OPTION_DESCRIPTION);
+
+    const base = outside();
+    const checks: Array<[string, string[]]> = [
+      ["root", ["--project"]],
+      ["status", ["status", "--json", "--project"]],
+      ["stacks", ["stacks", "--json", "--project"]],
+      ["resources", ["resources", "--json", "--project"]],
+      ["networks", ["networks", "--json", "--project"]],
+      ["up", ["up", "--dry-run", "--json", "--project"]],
+      ["down", ["down", "--dry-run", "--json", "--project"]],
+      ["os", ["os", "--json", "--project"]],
+      ["config verify", ["config", "verify", "--json", "--project"]],
+    ];
+    for (const [label, prefix] of checks) {
+      const missing = join(base, `never-create-${label.replace(/\s+/g, "-")}`);
+      runFlisk([...prefix, missing], { cwd: base });
+      expect(existsSync(missing), `${label} must not create ${missing}`).toBe(false);
+    }
+  }, 30_000);
 });

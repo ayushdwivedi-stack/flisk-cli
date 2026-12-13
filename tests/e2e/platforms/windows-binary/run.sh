@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright (c) 2026 Flisk Landscape contributors
 # SPDX-License-Identifier: MIT
-# The Windows release candidate (moved from the windows-smoke job of .github/workflows-disabled/release-binaries.yml, #1300). The release
+# The Windows release candidate (moved from the windows-smoke job of .github/workflows/release-binaries.yml, #1300). The release
 # workflow downloads the candidate into release-dist/ and sets VERSION; WB1 is the job's one step, with the same logic
 # (verify-release-binary.ps1), run against the built binary rather than a source build.
 #

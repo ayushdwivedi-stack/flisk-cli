@@ -9,9 +9,9 @@ import { expandEnvValue } from "../env-expand.js";
 import { parseEnv } from "../env-validator.js";
 import { FliskError } from "../errors.js";
 import { getMigratorOutputPath, resolveMigratorOutputsInEnv, validateMigratorOutputReferences, } from "../migrator-output.js";
-import { dockerRunArgs, dockerRunLine, isNativeContainerService, nativeContainerName, } from "../native-container.js";
+import { dockerRunArgs, dockerRunLine, isNativeContainerService, isNonHttpNativeContainer, nativeContainerName, } from "../native-container.js";
 import { paramsOf } from "../native-service.js";
-import { programsForServiceCommand } from "../package-script-programs.js";
+import { hasLocalBin, pendingInstall, programsForServiceCommand, } from "../package-script-programs.js";
 import { findProjectRoot } from "../paths.js";
 import { healthCheckPathOf, isHealthCheckDisabled, isHealthCheckOptional, parseHealthCheckConfig, readinessProbeOf, } from "../service-manifest.js";
 import { findOnPath } from "../which.js";
@@ -146,7 +146,13 @@ export function planNativeRun(selected, vars = process.env, projectRoot, project
                 errors.push(`service "${resource.name}" dependsOn "${dep}", which is not a service in this project. Add a "${dep}" service with a command, or with an "image" to run it as a container (a database, a cache), or remove it from dependsOn.`);
             }
         }
-        const port = typeof config.port === "number" ? config.port : undefined;
+        const isContainer = isNativeContainerService(resource);
+        const healthDisabled = isHealthCheckDisabled(config);
+        const rawHealthPath = healthDisabled ? undefined : healthCheckPathOf(config);
+        const rawProbe = readinessProbeOf(config);
+        // Older worker scaffolds declared a container port even when the local worker never listened.
+        const portlessWorker = config.appType === "worker" && !isContainer && !rawHealthPath && !rawProbe;
+        const port = !portlessWorker && typeof config.port === "number" ? config.port : undefined;
         if (port !== undefined) {
             const owner = portOwners.get(port);
             if (owner)
@@ -159,10 +165,7 @@ export function planNativeRun(selected, vars = process.env, projectRoot, project
             rawEnv[key] = String(value);
         }
         // Without a health path a service is ready once its port listens, which is what gates its dependents.
-        const healthDisabled = isHealthCheckDisabled(config);
         const healthOptional = isHealthCheckOptional(config);
-        const rawHealthPath = healthDisabled ? undefined : healthCheckPathOf(config);
-        const rawProbe = readinessProbeOf(config);
         // Only a manifest that actually configures re-probe timing needs a plan field; otherwise the supervisor uses the defaults.
         // `healthCheck: false` parses as disabled, so such a service is never re-probed.
         const healthCheck = parseHealthCheckConfig(config);
@@ -211,7 +214,7 @@ export function planNativeRun(selected, vars = process.env, projectRoot, project
             env.FLISK_CHECKOUT_ID = checkoutEnv.FLISK_CHECKOUT_ID;
         if (!("FLISK_CHECKOUT_NAME" in env))
             env.FLISK_CHECKOUT_NAME = checkoutEnv.FLISK_CHECKOUT_NAME;
-        const containerName = isNativeContainerService(resource)
+        const containerName = isContainer
             ? nativeContainerName(containerProject, resource.name)
             : undefined;
         const job = isOneShotJob(config) && port === undefined;
@@ -228,6 +231,17 @@ export function planNativeRun(selected, vars = process.env, projectRoot, project
         for (const [key, value] of Object.entries(paramsOf(config))) {
             if (!(key in env))
                 env[key] = value;
+        }
+        // A dependency's `provides` (a MySQL resource's MYSQL_URL) reaches this service as it reaches a container's generated
+        // .env: below its own env and params on a shared name, and the first dependsOn entry wins a shared name.
+        for (const dep of dependsOn) {
+            const provides = byName.get(dep)?.config?.provides;
+            if (!provides || typeof provides !== "object")
+                continue;
+            for (const [key, value] of Object.entries(provides)) {
+                if (typeof value === "string" && !(key in env))
+                    env[key] = value;
+            }
         }
         // A local service's command is a shell line the project owner wrote in their own service.json. The platform shell
         // expands `${VAR}` at launch from the child environment (the run's env file and shell through baseEnv, plus this
@@ -275,7 +289,7 @@ export function planNativeRun(selected, vars = process.env, projectRoot, project
             // A container with no HTTP health path is a database or a cache: print its address, not a web link.
             url: port === undefined
                 ? undefined
-                : containerName && !healthPath
+                : containerName && isNonHttpNativeContainer(resource)
                     ? `localhost:${port}`
                     : localUrl(port),
             restart: config.restart !== "no" && !job,
@@ -349,7 +363,8 @@ export function resolvePlanLateValues(plan, outputsRecord, baseEnv) {
 /**
  * Services whose command starts a program that is not on PATH, including programs started by a package-manager
  * script one level into the service's own package.json (#4680). A relative path such as ./bin/api is checked in the
- * service directory. `script` is set when the program came from a `scripts.<name>` entry.
+ * service directory. `script` is set when the program came from a `scripts.<name>` entry; such a program may also
+ * come from node_modules/.bin, and `install` is set when the service's dependencies are not installed yet (#474).
  */
 export function findMissingPrograms(plans, find = findOnPath, exists = existsSync, readFile) {
     const missing = [];
@@ -373,9 +388,17 @@ export function findMissingPrograms(plans, find = findOnPath, exists = existsSyn
         if (moved)
             continue;
         for (const { program: scriptProgram, script } of programsForServiceCommand(plan.cwd, plan.command, readFile)) {
-            if (script !== undefined && isMissing(scriptProgram, plan.cwd)) {
-                missing.push({ name: plan.name, program: scriptProgram, script });
-            }
+            if (script === undefined || !isMissing(scriptProgram, plan.cwd))
+                continue;
+            if (hasLocalBin(plan.cwd, scriptProgram, exists))
+                continue;
+            const install = pendingInstall(plan.cwd, plan.command, exists, readFile);
+            missing.push({
+                name: plan.name,
+                program: scriptProgram,
+                script,
+                ...(install ? { install } : {}),
+            });
         }
     }
     return missing;

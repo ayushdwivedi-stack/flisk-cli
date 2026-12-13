@@ -29,7 +29,7 @@ S1() { # write the sdk's package and service.json, then register it
   rm -rf "$DIR"; mkdir -p "$DIR/$PKG/scripts"
   (cd "$DIR" && git init -q .)
   run scaffold-project project --yes
-  [ "$RC" -eq 0 ] || die "flisk project --yes exited $RC"
+  [[ "$RC" -eq 0 ]] || die "flisk project --yes exited $RC"
   printf '{"appName":"%s","appType":"sdk"}\n' "$RES" >"$DIR/$PKG/service.json"
   cat >"$DIR/$PKG/package.json" <<JSON
 {
@@ -47,7 +47,7 @@ mkdirSync("dist", { recursive: true });
 writeFileSync("dist/index.mjs", 'export const ok = true;\nexport const name = "$RES";\n');
 JS
   run "register-$RES" resource "$RES" --type sdk --path "$PKG" --stack "$STACK" --yes
-  [ "$RC" -eq 0 ] || die "flisk resource $RES --type sdk exited $RC"
+  [[ "$RC" -eq 0 ]] || die "flisk resource $RES --type sdk exited $RC"
   jq -e '.appType == "sdk"' "$DIR/$PKG/service.json" >/dev/null || die "registering changed the appType"
 }
 
@@ -59,7 +59,7 @@ S2() { # flisk status lists the registered resource as an sdk
 S3() { # the package's build script writes its entry
   log "S3 build $RES with its build script"
   (cd "$DIR/$PKG" && npm run --silent build) >"$OUT/build-$RES.out" 2>&1 || die "npm run build in $PKG failed: $(cat "$OUT/build-$RES.out")"
-  [ -f "$DIR/$PKG/dist/index.mjs" ] || die "build did not write $PKG/dist/index.mjs"
+  [[ -f "$DIR/$PKG/dist/index.mjs" ]] || die "build did not write $PKG/dist/index.mjs"
 }
 
 S4() { # a consumer imports the built entry and reads its exports

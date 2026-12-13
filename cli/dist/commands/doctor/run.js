@@ -209,8 +209,8 @@ export async function runDoctor(options) {
     let results;
     let errors = [];
     // Plain mode names each check as it runs, so a wedged check keeps its name on screen instead of
-    // stalling at "Checking environment...". --json stays silent until the report prints.
-    const progress = options.json
+    // stalling at "Checking environment...". --json and --problems-only stay silent until the report prints.
+    const progress = options.json || options.problemsOnly
         ? undefined
         : createDoctorProgress({
             write: (text) => process.stderr.write(text),
@@ -259,8 +259,8 @@ export async function runDoctor(options) {
             });
         };
         machineResults = await runSection(machineChecks);
-        const machineFailed = machineResults.some((result) => !result.didPass && !result.isSkipped && !result.isWarning);
-        const runtimeFailed = machineResults.some((result) => result.name === CONTAINER_RUNTIME_CHECK && !result.didPass);
+        const machineFailed = machineResults.some((result) => result.didPass === false && !result.isSkipped && !result.isWarning);
+        const runtimeFailed = machineResults.some((result) => result.name === CONTAINER_RUNTIME_CHECK && result.didPass === false);
         if (inProject && (options.all || !machineFailed)) {
             projectResults = await runSection(projectChecks, runtimeFailed);
         }
@@ -274,7 +274,7 @@ export async function runDoctor(options) {
             : undefined;
     if (runtimeFix) {
         for (const result of results) {
-            if (result.name === CONTAINER_RUNTIME_CHECK && !result.didPass) {
+            if (result.name === CONTAINER_RUNTIME_CHECK && result.didPass === false) {
                 result.fix = runtimeFix;
             }
         }
@@ -338,7 +338,7 @@ export async function runDoctor(options) {
         console.error(`${chalk.red("✗")} Doctor check failed: ${redactSecrets(error.message, textSecrets)}`);
     renderDoctorOutput(redactValue(machineResults, textSecrets), redactValue(projectResults, textSecrets), inProject, options, redactValue(results, textSecrets));
     if (fixActions && fixActions.length === 0) {
-        const failedCount = results.filter((check) => !check.didPass && !check.isSkipped && !check.isWarning).length;
+        const failedCount = results.filter((check) => check.didPass === false && !check.isSkipped && !check.isWarning).length;
         if (!options.json)
             printFixActions(fixActions, options.dryRun, failedCount);
     }

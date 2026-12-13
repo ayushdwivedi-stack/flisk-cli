@@ -30,7 +30,7 @@ test.skip("releaseInputFor matches the same paths as the changes filter in relea
   assert.equal(releaseInputFor("package.jsonx"), undefined);
   assert.equal(releaseInputFor("cli/package.json"), "cli/**");
   assert.equal(releaseInputFor(".github/workflows-disabled/e2e-resource-types.yml"), undefined);
-  assert.equal(releaseInputFor(".github/workflows-disabled/release-binaries.yml"), ".github/workflows-disabled/release-binaries.yml");
+  assert.equal(releaseInputFor(".github/workflows/release-binaries.yml"), ".github/workflows/release-binaries.yml");
   assert.equal(releaseInputFor("docs/ci.md"), undefined);
   assert.equal(releaseInputFor("runtime/engine/x/y.star"), "runtime/**");
   assert.equal(releaseInputFor("runtime/Tiltfile"), "runtime/**");

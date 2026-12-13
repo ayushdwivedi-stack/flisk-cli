@@ -20,14 +20,44 @@ export const nodeBackendProvider = {
   "type": "module",
   "scripts": {
     "dev": "node --watch src/index.js",
-    "build": "node --check src/index.js",
+    "build": "node scripts/tasks.js check",
     "start": "node src/index.js",
-    "test": "node --test"
+    "test": "node scripts/tasks.js test",
+    "lint": "node scripts/tasks.js check"
   }
 }
 `,
                 description: "Generating package.json",
                 emoji: "📦",
+            },
+            {
+                filename: "scripts/tasks.js",
+                content: `import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+const isBun = Boolean(process.versions.bun);
+
+function run(command, args, env = process.env) {
+  const result = spawnSync(command, args, { stdio: "inherit", env });
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? 1;
+}
+
+if (process.argv[2] === "test") {
+  const env = { ...process.env, NODE_ENV: "test" };
+  if (isBun) run("bun", ["test"], env);
+  else run("node", ["--test"], env);
+} else {
+  // Build and lint are syntax checks for this dependency-free JavaScript service.
+  for (const file of ["src/index.js", "tests/health.test.js"]) {
+    if (isBun) new Bun.Transpiler({ loader: "js" }).transformSync(readFileSync(file, "utf8"));
+    else run("node", ["--check", file]);
+    if (process.exitCode) break;
+  }
+}
+`,
+                description: "Generating runtime-aware package scripts",
+                emoji: "📄",
             },
             {
                 // The generated Dockerfile runs `npm ci`, which needs a lockfile. This one matches the dependency-free package.json;

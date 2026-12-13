@@ -292,10 +292,13 @@ export async function runColdPreflight(opts = {}) {
                 ? `Project setup blocked. Bun ${BUN_FLOOR_LABEL} must be installed on PATH.\nFix the machine checks below.`
                 : "Project setup blocked. Fix the machine checks below.";
         }
+        else if (docker?.ok === false) {
+            header = `${docker.message}. Flisk cannot start containers.`;
+        }
         else {
             header = bunFailed
-                ? `Cold start blocked. Bun ${BUN_FLOOR_LABEL} must be installed on PATH.\nPrisma/NATS configuration is project-specific and generated after \`flisk project\`. Fix the machine checks below.`
-                : "Cold start blocked. Bun/Prisma/NATS are not the first failure.\nThey are generated after `flisk project`. Fix the machine checks below.";
+                ? `Cold start blocked. Bun ${BUN_FLOOR_LABEL} must be installed on PATH. Fix the machine checks below.`
+                : "Cold start blocked. Fix the machine checks below.";
         }
     }
     let footer = "";

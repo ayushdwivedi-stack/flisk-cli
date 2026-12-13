@@ -4,6 +4,7 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { formatAge } from "../utils/agent-format.js";
 import { agentSessionListRequest, agentSessionRequest, fetchAgent, formatAgentToolCalls, parseAgentSessionList, } from "../utils/agent-sessions.js";
+import { routeUsageErrorsToJson } from "../utils/command-helpers.js";
 import { byCodeUnit } from "../utils/compare.js";
 import { createDiscoveryContext } from "../utils/discovery-context.js";
 import { errorFactories, FliskError, runCommand } from "../utils/errors.js";
@@ -12,8 +13,9 @@ import { getHostPortPlan } from "../utils/host-port-config.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { addProjectOption } from "../utils/project-resolution.js";
 import { buildServicePorts } from "../utils/status-ports.js";
-import { runResourcesList } from "./resources.js";
+import { createNoStackOption, runResourcesList } from "./resources.js";
 export { formatAge } from "../utils/agent-format.js";
 export { agentSessionRequest, httpGet } from "../utils/agent-sessions.js";
 const WATCH_INTERVAL_MS = 2_000;
@@ -39,20 +41,26 @@ export function formatSessionTable(list, now = Date.now()) {
     }
     return lines;
 }
-export const agentCommand = new Command("agent")
+/** True when an agent returned the empty-checkpoint shape older scaffolds fabricated for missing session IDs (#485). */
+function isEmptySessionPayload(body) {
+    if (typeof body !== "object" || body === null)
+        return false;
+    const record = body;
+    return record.turns === 0 && Array.isArray(record.messages) && record.messages.length === 0;
+}
+export const agentCommand = addProjectOption(new Command("agent"), "agent")
     .description("Inspect and operate AI agent resources")
     .addHelpText("after", "\nExamples:\n  flisk agent list\n  flisk agent list --json\n  flisk agent sessions <resource>");
-agentCommand
-    .command("list")
+routeUsageErrorsToJson(agentCommand.command("list"))
     .description("List AI agent resources in the project")
     .option("-v, --verbose", "Show detailed information about each agent resource", false)
     .option("-s, --stack <stack>", "Filter agent resources by stack name")
-    .option("--no-stack", "Show only agent resources without a stack")
+    .addOption(createNoStackOption("Show only agent resources without a stack"))
     .option("--ports", "Show port assignments", false)
-    .option("--json", "Output one JSON object and exit", false)
+    .option("--json", "Output one JSON object and exit; its resources array lists agent resources only", false)
     .addHelpText("after", "\nExamples:\n  flisk agent list\n  flisk agent list --stack shop\n  flisk agent list --json")
     .action(async (options) => {
-    await runResourcesList({ ...options, type: "agent" });
+    await runResourcesList({ ...options, type: "agent", agentList: true });
 });
 agentCommand
     .command("sessions <resource>")
@@ -82,6 +90,14 @@ agentCommand
             fail({
                 code: "USAGE",
                 message: "--watch refreshes a table on the terminal and cannot be combined with --json.",
+            });
+        }
+        // With an id: the one checkpoint that GET /session returns. Without: the list from GET /sessions.
+        const sessionId = options.sessionId;
+        if (sessionId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) {
+            fail({
+                code: "USAGE",
+                message: `Invalid session id ${JSON.stringify(sessionId)}: use 1-128 letters, digits, - or _.`,
             });
         }
         const root = findProjectRoot();
@@ -135,8 +151,6 @@ agentCommand
             });
             return;
         }
-        // With an id: the one checkpoint that GET /session returns. Without: the list from GET /sessions.
-        const sessionId = typeof options.sessionId === "string" ? options.sessionId.trim() : "";
         const notRunning = {
             code: "AGENT_NOT_RUNNING",
             message: `Agent "${resourceName}" is not responding at ${routeUrl}. Is the stack running?`,
@@ -146,6 +160,19 @@ agentCommand
             code: "AGENT_REQUEST_FAILED",
             message: `Agent returned ${reply.status}: ${reply.detail}`,
         });
+        const sessionNotFound = (id) => ({
+            code: "SESSION_NOT_FOUND",
+            message: `Session "${id}" not found on agent "${resourceName}".`,
+            hints: [`List sessions with: flisk agent sessions ${resourceName}`],
+        });
+        const sessionLookupAmbiguous = (id, reason) => ({
+            code: "SESSION_LOOKUP_AMBIGUOUS",
+            message: `Cannot verify whether session "${id}" exists on agent "${resourceName}": ${reason}.`,
+            hints: [
+                `List recent sessions with: flisk agent sessions ${resourceName}`,
+                "Update the agent's GET /session handler (from a new `flisk resource <name> --type agent` scaffold) to return 404 for unknown session IDs and set the x-session-exists header on 200 responses",
+            ],
+        });
         /** One request and its rendering: the data for --json, or the lines a human sees. */
         const load = async () => {
             if (sessionId) {
@@ -153,18 +180,35 @@ agentCommand
                 if (reply.kind === "not-running")
                     return { ok: false, failure: notRunning };
                 if (reply.kind === "not-found") {
-                    const detail = reply.body?.error;
-                    return {
-                        ok: false,
-                        failure: requestFailed({
-                            kind: "error",
-                            status: 404,
-                            detail: typeof detail === "string" ? detail : JSON.stringify(reply.body),
-                        }),
-                    };
+                    return { ok: false, failure: sessionNotFound(sessionId) };
                 }
                 if (reply.kind === "error")
                     return { ok: false, failure: requestFailed(reply) };
+                // Older agents scaffolded before #485 answer 200 { turns: 0, messages: [] } for unknown IDs instead of 404,
+                // and omit the `x-session-exists: true` header that updated scaffolds set when store.find() succeeds.
+                // Cross-check GET /sessions: confirm presence if listed, report SESSION_NOT_FOUND if the full list omits it,
+                // or report SESSION_LOOKUP_AMBIGUOUS if the list is truncated or unavailable (so an unknown id never exits 0
+                // and a real zero-turn session outside the returned page is never misclassified as missing).
+                const verifiedByAgent = reply.headers?.["x-session-exists"] === "true";
+                if (!verifiedByAgent && isEmptySessionPayload(reply.body)) {
+                    const listReply = await fetchAgent(agentSessionListRequest(routeUrl));
+                    const list = listReply.kind === "ok" ? parseAgentSessionList(listReply.body) : null;
+                    if (!list) {
+                        return {
+                            ok: false,
+                            failure: sessionLookupAmbiguous(sessionId, "GET /session returned an empty 0-turn checkpoint and GET /sessions could not be read to confirm it exists"),
+                        };
+                    }
+                    if (!list.sessions.some((entry) => entry.sessionId === sessionId)) {
+                        if (list.total === list.sessions.length) {
+                            return { ok: false, failure: sessionNotFound(sessionId) };
+                        }
+                        return {
+                            ok: false,
+                            failure: sessionLookupAmbiguous(sessionId, `GET /session returned an empty 0-turn checkpoint and GET /sessions only returned ${list.sessions.length} of ${list.total} sessions`),
+                        };
+                    }
+                }
                 return {
                     ok: true,
                     data: { agent: resourceName, port, session: reply.body },
@@ -217,17 +261,33 @@ agentCommand
                 console.log(line);
             return;
         }
-        // --watch: redraw on a timer. A failed refresh (the agent restarting, say) is shown and retried, not fatal.
-        for (;;) {
-            const result = await load();
-            const lines = result.ok
-                ? result.lines
-                : [chalk.red(result.failure.message), ...(result.failure.hints ?? [])];
-            process.stdout.write("\x1b[2J\x1b[H");
-            for (const line of lines)
-                console.log(line);
-            console.log(chalk.dim(`\nRefreshing every ${WATCH_INTERVAL_MS / 1000}s. Ctrl+C to stop.`));
-            await new Promise((resolve) => setTimeout(resolve, WATCH_INTERVAL_MS));
+        // A pipe consumer such as head can close stdout between snapshots.
+        const onOutputError = (error) => {
+            if (error.code === "EPIPE")
+                process.exit(0);
+            throw error;
+        };
+        process.stdout.on("error", onOutputError);
+        try {
+            // Terminal watches retry failed refreshes; a pipe reports the failure and exits.
+            for (;;) {
+                const result = await load();
+                if (!result.ok && !process.stdout.isTTY) {
+                    fail(result.failure);
+                }
+                const lines = result.ok
+                    ? result.lines
+                    : [chalk.red(result.failure.message), ...(result.failure.hints ?? [])];
+                if (process.stdout.isTTY)
+                    process.stdout.write("\x1b[2J\x1b[H");
+                for (const line of lines)
+                    console.log(line);
+                console.log(chalk.dim(`\nRefreshing every ${WATCH_INTERVAL_MS / 1000}s. Ctrl+C to stop.`));
+                await new Promise((resolve) => setTimeout(resolve, WATCH_INTERVAL_MS));
+            }
+        }
+        finally {
+            process.stdout.off("error", onOutputError);
         }
     };
     if (options.json) {

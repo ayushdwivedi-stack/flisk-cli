@@ -126,7 +126,7 @@
 			"job": "test-macos",
 			"tier": "test",
 			"required": false,
-			"reason": "The TypeScript unit suite on a clean macOS runner, so a test that only passes on Linux is caught when added (#2898)",
+			"reason": "The TypeScript unit suite on a clean macOS runner, weekly and on manual runs, so a test that only passes on Linux is caught within a week (#2898)",
 			"owner": "maintainers"
 		},
 		{
@@ -266,6 +266,14 @@
 			"owner": "maintainers"
 		},
 		{
+			"workflow": "deploy-app-builder-mcp.yml",
+			"job": "deploy",
+			"tier": "release",
+			"required": false,
+			"reason": "Deploys workers/app-builder-mcp to Cloudflare when a push to main touches the folder; the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets it needs are documented in the workflow",
+			"owner": "maintainers"
+		},
+		{
 			"workflow": "code-health.yml",
 			"job": "health",
 			"tier": "report",
@@ -310,7 +318,7 @@
 			"job": "grant",
 			"tier": "bot",
 			"required": false,
-			"reason": "Grants the Discord Founding Contributor role for merged PR links posted in #start-here, and syncs tier and belt roles hourly",
+			"reason": "Dispatched every 15 minutes (4 runs/hour, 96 billed minutes/day) by workers/discord-bot-trigger to grant Discord Founding Contributor roles for merged PR links in #start-here, with hourly tier/belt level sync at minute :30 UTC (#238)",
 			"owner": "maintainers"
 		},
 		{
@@ -563,7 +571,7 @@
 			"job": "publish",
 			"tier": "release",
 			"required": false,
-			"reason": "Backfills and verifies an existing public npm version in GitHub Packages (manual)",
+			"reason": "Parked in workflows-disabled; restore for a one-off GitHub Packages backfill",
 			"owner": "maintainers"
 		},
 		{
@@ -1107,6 +1115,30 @@
 			"tier": "test",
 			"required": false,
 			"reason": "Scripted agent recovery experiment (fault G) on real PostgreSQL, plus the result-file gate",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "release-parity.yml",
+			"job": "check-parity",
+			"tier": "release",
+			"required": false,
+			"reason": "Fails when a release tag on flisk-sh/flisk-cli has no matching published release in flisk-sh/releases (#211)",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "fork-ci-notice.yml",
+			"job": "notice",
+			"tier": "bot",
+			"required": false,
+			"reason": "Posts or updates one notice comment on fork PRs waiting for maintainer CI approval, and removes it once runs start; never checks out PR code (#467)",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "pr-readiness.yml",
+			"job": "readiness",
+			"tier": "bot",
+			"required": false,
+			"reason": "Posts or updates one merge readiness comment; checks out the default branch only (#464)",
 			"owner": "maintainers"
 		}
 	]

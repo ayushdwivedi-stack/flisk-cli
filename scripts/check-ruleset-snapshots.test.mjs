@@ -4,12 +4,12 @@
 // Integration cases run the script against a stub `gh` on PATH, so they never touch the network.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { compareRuleset } from "./check-ruleset-snapshots.mjs";
+import { compareRuleset, validateMainRulesetPolicy } from "./check-ruleset-snapshots.mjs";
 
 const scriptPath = fileURLToPath(new URL("check-ruleset-snapshots.mjs", import.meta.url));
 
@@ -83,8 +83,8 @@ process.exit(1);
 			writeFileSync(join(binDir, "gh.cmd"), `@echo off\r\nnode "%~dp0gh" %*\r\n`);
 		}
 
-		const runScript = () => {
-			return spawnSync(process.execPath, [join(scriptsDir, "check-ruleset-snapshots.mjs")], {
+		const runScript = (args = []) => {
+			return spawnSync(process.execPath, [join(scriptsDir, "check-ruleset-snapshots.mjs"), ...args], {
 				cwd: tempDir,
 				env: {
 					...process.env,
@@ -328,4 +328,63 @@ test("Case C — Missing snapshot: exits 1 when a snapshot file is absent from d
 		assert.equal(result.status, 1);
 		assert.match(result.stderr, /ENOENT/);
 	});
+});
+
+test("Case D — Single-file check (--file main.json): verifies only main.json against live rulesets", () => {
+	withFixture(({ tempDir, rulesetsDir, runScript }) => {
+		const mainSnapshot = createValidRuleset("main: require pull request", "~DEFAULT_BRANCH");
+		writeFileSync(join(rulesetsDir, "main.json"), JSON.stringify(mainSnapshot, null, 2));
+
+		const mockData = {
+			summaries: [{ id: 28231977, name: "main: require pull request" }],
+			details: { 28231977: mainSnapshot },
+		};
+		writeFileSync(join(tempDir, "mock-gh.json"), JSON.stringify(mockData));
+
+		const result = runScript(["--file", "main.json"]);
+		assert.equal(result.status, 0, `Expected 0, got error: ${result.stderr}`);
+		assert.match(result.stdout, /1 ruleset snapshots match live GitHub rulesets/);
+	});
+});
+
+test("validateMainRulesetPolicy: checked-in .github/rulesets/main.json satisfies #239 invariants", () => {
+	const mainPath = fileURLToPath(new URL("../.github/rulesets/main.json", import.meta.url));
+	const mainSnapshot = JSON.parse(readFileSync(mainPath, "utf8"));
+	assert.deepEqual(validateMainRulesetPolicy(mainSnapshot), []);
+});
+
+test("validateMainRulesetPolicy: rejects missing required_status_checks, missing Summary, always bypass, and stale reviews", () => {
+	const bad = {
+		name: "main: require pull request",
+		bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" }],
+		rules: [
+			{
+				type: "pull_request",
+				parameters: { required_approving_review_count: 1, dismiss_stale_reviews_on_push: false },
+			},
+		],
+	};
+	const problems = validateMainRulesetPolicy(bad);
+	assert.equal(problems.length, 3);
+	assert.match(problems[0], /missing required_status_checks/);
+	assert.match(problems[1], /must not use bypass_mode "always"/);
+	assert.match(problems[2], /dismiss_stale_reviews_on_push/);
+
+	const missingSummary = {
+		...bad,
+		bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "pull_request" }],
+		rules: [
+			{
+				type: "required_status_checks",
+				parameters: { required_status_checks: [{ context: "🧐 PR summary review" }] },
+			},
+			{
+				type: "pull_request",
+				parameters: { required_approving_review_count: 1, dismiss_stale_reviews_on_push: true },
+			},
+		],
+	};
+	assert.deepEqual(validateMainRulesetPolicy(missingSummary), [
+		'main.json: required_status_checks must include "📋 Summary"',
+	]);
 });

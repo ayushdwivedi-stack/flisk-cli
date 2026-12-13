@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { CREATABLE_RESOURCE_TYPES } from "./app-types.js";
+import { CREATABLE_RESOURCE_TYPES, RESOURCE_CONFIG_APP_TYPES } from "./app-types.js";
 /**
  * `--type database`: the project's database, declared in a service.json (`framework: postgres`). It has
  * no code, port or image of its own: services list its name in `dependsOn` and get `DATABASE_URL`.
@@ -84,6 +84,10 @@ export const RESOURCE_CREATE_TYPE_VALUES = [
     STORAGE_RESOURCE_TYPE,
     MAIL_RESOURCE_TYPE,
     PAYMENT_RESOURCE_TYPE,
+];
+/** Filter by stored manifest type, creation preset, or the legacy BYO alias. */
+export const RESOURCE_FILTER_TYPE_VALUES = [
+    ...new Set([...RESOURCE_CONFIG_APP_TYPES, ...RESOURCE_CREATE_TYPE_VALUES, "byo"]),
 ];
 /** True when `flisk resource --type <type>` accepts the value, including the `sdk` and `byo` aliases. */
 export function isResourceCreateType(type) {

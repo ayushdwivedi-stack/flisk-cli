@@ -136,11 +136,11 @@ elif not body.strip(): print("record body is empty")
 elif "smoke" not in last_ok: print("last-success body from phase 1 is missing")
 PY
 )"
-if [ "$code" != "0" ] && echo "$fail_line" | grep -q "/api/$proj/missing/" && echo "$fail_line" | grep -q "404" \
-  && echo "$fail_line" | grep -q "record: .*latest.json" && [ -z "$record_error" ]; then
+if [[ "$code" != "0" ]] && echo "$fail_line" | grep -q "/api/$proj/missing/" && echo "$fail_line" | grep -q "404" \
+  && echo "$fail_line" | grep -q "record: .*latest.json" && [[ -z "$record_error" ]]; then
   echo "PASS smoke: through flisk up and Traefik. Good block -> '$pass_line'. Missing route -> exit $code, '$fail_line'. Record kept in $record_dir"
 else
-  [ -n "$record_error" ] && echo "FAIL smoke record: $record_error" >&2
+  [[ -n "$record_error" ]] && echo "FAIL smoke record: $record_error" >&2
   echo "FAIL smoke phase 2: exit=$code line='$fail_line'" >&2
   tail -30 up.log >&2
   exit 1

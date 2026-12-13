@@ -1,10 +1,11 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import type { CheckResult, DiscoveredResource } from "../../types/index.js";
-import { declaredDependsOn, dependencyEdges } from "../dependency-graph.js";
+import { declaredDependsOn, dependencyEdges, unnamedEntries } from "../dependency-graph.js";
 import { formatCount } from "../formatting.js";
 import { findProjectRoot } from "../paths.js";
 import { discoverResourcesFromRoot } from "../services.js";
+import { knownDependsonNames } from "../shared-platform-postgres.js";
 import { filePath } from "./shared.js";
 
 /** Each cycle once, as service names starting from the alphabetically first, ending where it started. */
@@ -64,7 +65,7 @@ export function checkDependsOnShape(
   };
 }
 
-/** Services that wait on each other can never both start. A dependsOn name that is not a service is left to the unknown-name check. */
+/** Services that wait on each other can never both start. A dependsOn name that is not a service is left to the unknown-name check below. */
 export function checkCircularDependencies(
   projectRoot = findProjectRoot() ?? process.cwd(),
   resources: DiscoveredResource[] = discoverResourcesFromRoot(projectRoot),
@@ -89,5 +90,38 @@ export function checkCircularDependencies(
     didPass: false,
     message: `${cycles.length} ${cycles.length === 1 ? "circular dependency" : "circular dependencies"}:\n    ${lines.join("\n    ")}`,
     fix: 'Remove one "dependsOn" entry in each cycle so the services no longer wait on each other, or move what they share into a third service',
+  };
+}
+
+/**
+ * A dependsOn that names nothing — no service, no stack, no project-declared infra, no shared Postgres — is
+ * a typo `flisk up` would silently ignore and the Tiltfile would drop, so refuse it here instead of at
+ * startup. Unlike the shared-Postgres evaluation's unknown-name list, this does not depend on the database
+ * capability being enabled, so `config verify` and `up --dry-run` agree about it on every project (#339).
+ * A self-dependency is a real service name, so it stays a cycle for checkCircularDependencies.
+ */
+export function checkUnknownDependsOn(
+  projectRoot = findProjectRoot() ?? process.cwd(),
+  resources: DiscoveredResource[] = discoverResourcesFromRoot(projectRoot),
+): CheckResult {
+  const unknown = unnamedEntries(resources, knownDependsonNames(projectRoot, resources));
+  if (unknown.length === 0) {
+    return {
+      name: "Unknown dependsOn",
+      didPass: true,
+      message: "Every dependsOn names a service, stack or shared Postgres",
+    };
+  }
+  const byName = new Map(resources.map((r) => [r.name, r]));
+  const lines = unknown.map(({ resource, name }) => {
+    const owner = byName.get(resource);
+    return `${owner ? filePath(projectRoot, owner) : resource} dependsOn "${name}": no service named ${name}`;
+  });
+  const valid = [...knownDependsonNames(projectRoot, resources)].sort((a, b) => a.localeCompare(b));
+  return {
+    name: "Unknown dependsOn",
+    didPass: false,
+    message: `${formatCount(unknown.length, "unknown dependsOn", "unknown dependsOn")}:\n    ${lines.join("\n    ")}`,
+    fix: `Change each name to one of: ${valid.join(", ")}`,
   };
 }

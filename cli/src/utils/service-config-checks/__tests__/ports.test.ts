@@ -110,7 +110,7 @@ describe("checkServicePorts", () => {
       service("api", { port });
       const result = checkServicePorts(project.root);
       expect(result.didPass).toBe(false);
-      expect(result.message).toContain(join("services", "app", "api", "service.json"));
+      expect(result.message).toContain("services/app/api/service.json");
       expect(result.fix).toContain("1 to 65535");
     },
   );

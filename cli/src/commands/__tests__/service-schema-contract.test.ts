@@ -39,6 +39,7 @@ const manifest = (fields: Record<string, unknown>) => ({
 const RESOURCE_CONFIG_FIELDS = [
   "appName",
   "appType",
+  "framework",
   "stack",
   "schemaVersion",
   "port",

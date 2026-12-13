@@ -24,7 +24,7 @@ export function checkWslProjectLocation(
   if (!isWsl) {
     return {
       name: "WSL project location",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Not running in WSL2 - skipped project filesystem check",
     };
@@ -88,6 +88,16 @@ export function checkPublishedBindAddress(
 
 export function checkEnvironmentVariables(): CheckResult {
   const projectRoot = findProjectRoot() ?? process.cwd();
+  // A container `flisk up` generates a missing .env with working defaults (completeEnvFile) before it starts containers.
+  // Native-only projects never get one, so an absent file is reported as not-yet-created rather than as a failure.
+  if (!existsSync(join(projectRoot, ".env"))) {
+    return {
+      name: "Environment Variables",
+      didPass: true,
+      message: ".env not created yet; a container flisk up writes it with generated defaults",
+    };
+  }
+
   const validation = validateEnvFile(projectRoot, {
     databaseKeys: projectNeedsDatabaseKeys(projectRoot),
     verdaccio: projectConfigEnablesVerdaccio(projectRoot),
@@ -98,9 +108,7 @@ export function checkEnvironmentVariables(): CheckResult {
       name: "Environment Variables",
       didPass: false,
       message: `Missing required env variables: ${validation.missing.join(", ")}`,
-      fix: existsSync(join(projectRoot, ".env"))
-        ? `Edit .env and set these values:\n    ${validation.missing.map((v) => `${v}=<value>`).join("\n    ")}`
-        : "No .env file yet. Run `flisk project` to create one with working defaults.",
+      fix: `Edit .env and set these values:\n    ${validation.missing.map((v) => `${v}=<value>`).join("\n    ")}`,
     };
   }
 
@@ -162,7 +170,7 @@ export function checkFliskVersion(currentVersion: string = getPackageVersion()):
   if (!projectRoot) {
     return {
       name: "Flisk version",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Not in a project - skipping Flisk version check",
     };
@@ -174,7 +182,7 @@ export function checkFliskVersion(currentVersion: string = getPackageVersion()):
   if (version.status === "none") {
     return {
       name: "Flisk version",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: `flisk ${currentVersion} (no minFliskVersion or pinnedFliskVersion in .flisk/project.json)${warning}`,
     };
@@ -211,7 +219,7 @@ export async function checkLatestFliskVersion(
   if (!latest) {
     return {
       name: "Latest Flisk version",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Could not read the latest version (offline, CI, or slow registry) - skipping",
     };

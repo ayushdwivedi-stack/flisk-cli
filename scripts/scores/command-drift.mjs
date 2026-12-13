@@ -36,6 +36,11 @@ export const INTENTIONAL = [
 	{ file: "docs/data.md", command: "flisk db reset", reason: "says the command does not exist" },
 	{ file: "docs/data.md", command: "flisk db seed", reason: "says the command does not exist" },
 	{
+		file: "docs/reference/machine-readable-cli.md",
+		command: "flisk --help to see available commands",
+		reason: "quotes the help hint the CLI puts in a USAGE error's suggestions, where the sentence runs on after --help",
+	},
+	{
 		file: "docs/troubleshooting.md",
 		command:
 			"flisk down --prune-cache (or docker builder prune --filter until=24h Note this affects other projects on this machine",

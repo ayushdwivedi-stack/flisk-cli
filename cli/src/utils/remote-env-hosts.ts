@@ -188,7 +188,7 @@ export function checkRemoteEnvHosts(
   } catch {
     return {
       name: CHECK_NAME,
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Could not read the services - skipped the remote host check",
     };

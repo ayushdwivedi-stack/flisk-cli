@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { createServer } from "node:net";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { HostPortPlan } from "../../types/index.js";
 import { FliskError } from "../errors.js";
 import {
@@ -131,6 +131,32 @@ describe("createHostPortPlan", () => {
         },
       }),
     ).rejects.toThrow("Set FLISK_HTTP_PORT to a free port");
+  });
+
+  it("names both explicit settings before probing a duplicate port", async () => {
+    const isAvailable = vi.fn(async () => true);
+    await expect(
+      createHostPortPlan({
+        env: { FLISK_HTTP_PORT: "8080", FLISK_HTTPS_PORT: "8080" },
+        isAvailable,
+      }),
+    ).rejects.toThrow("FLISK_HTTPS_PORT=8080 conflicts with FLISK_HTTP_PORT=8080");
+    expect(isAvailable).not.toHaveBeenCalled();
+  });
+
+  it("leaves explicit ports available when an earlier service uses a default", async () => {
+    const plan = await createHostPortPlan({
+      env: { FLISK_POSTGRES_PORT: "80" },
+      isAvailable: async () => true,
+    });
+    expect(plan.ingressHttp).toBe(8080);
+    expect(plan.postgres).toBe(80);
+  });
+
+  it.each(["0x50", "1e3"])("rejects non-decimal port %s", async (value) => {
+    await expect(createHostPortPlan({ env: { FLISK_HTTP_PORT: value } })).rejects.toThrow(
+      "FLISK_HTTP_PORT must be an integer between 1 and 65535",
+    );
   });
 
   it("probes host publish availability on IPv4 loopback", async () => {

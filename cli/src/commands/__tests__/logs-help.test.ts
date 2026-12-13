@@ -38,17 +38,25 @@ it("documents --run for reading one run of a local service", () => {
   expect(help).toContain("flisk logs --service orders-api --run previous");
 });
 
+it("documents the accepted --after cursor range", () => {
+  let help = "";
+  logsCommand.configureOutput({ writeOut: (text) => (help += text) });
+  logsCommand.outputHelp();
+  expect(help).toContain("--after <cursor>");
+  expect(help).toContain("9007199254740991");
+});
+
 it.each(["-f", "--follow"])("rejects the unsupported %s option", (flag) => {
   const cwd = createTempDir("logs-options");
   const result = runFlisk(["logs", flag], { cwd });
   expect(result.status).toBe(2);
-  expect(result.stderr).toContain(`unknown option '${flag}'`);
+  expect(result.stderr).toContain(`Unknown option '${flag}'`);
 
   const json = runFlisk(["logs", flag, "--json"], { cwd });
   expect(json.status).toBe(2);
   expect(JSON.parse(json.stdout)).toMatchObject({
     data: null,
-    errors: [{ code: "USAGE", message: expect.stringContaining(`unknown option '${flag}'`) }],
+    errors: [{ code: "USAGE", message: expect.stringContaining(`Unknown option '${flag}'`) }],
   });
 });
 

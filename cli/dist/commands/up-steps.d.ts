@@ -105,7 +105,7 @@ export interface NativeUpSelection {
  * Tilt runs that Tiltfile through the generated wrapper, whatever its services declare. Refuses (through `fail`) an unknown
  * stack or service, an invalid service.json, and a run that would mix native and container services.
  */
-export declare function selectNativeRun(stackName: string | undefined, only: string[] | undefined, fail: (code: string, message: string, suggestions?: string[], exitCode?: number) => never, cwd?: string): NativeUpSelection | null;
+export declare function selectNativeRun(stackName: string | undefined, only: string[] | undefined, fail: UpRun["fail"], cwd?: string): NativeUpSelection | null;
 /** Flags and environment of this run, for the fast no-op decision. */
 export declare function fastNoopFlags(options: Record<string, unknown>, stackName: string | undefined, configuredTiltPort: number | undefined): FastNoopFlags;
 /**
@@ -168,12 +168,16 @@ export interface UpRun {
     readonly projectWarnings: string[];
     /** The low-disk field the disk guard produced, reported with the --json result. */
     diskWarning: Record<string, unknown> | undefined;
+    /** Warn-level disk lines held back until selection validates the stack, so a usage error prints first (#97). */
+    pendingDiskWarning?: string[];
     /** The one refusal path: emit the error's machine form, print it and exit. */
-    fail(code: string, message: string, suggestions?: string[], exitCode?: number): never;
+    fail(code: string, message: string, suggestions?: string[], exitCode?: number, failureData?: Record<string, unknown>): never;
     /** `fail` for a FliskError: emit its machine form, then display it and exit with its own code. */
     failError(error: FliskError): never;
     /** The disk guard as configured for this run; a dry run skips it. */
     guardDisk(isDockerRun: boolean): void;
+    /** Print the held-back container disk warning once; selection calls this after it validates the stack. */
+    flushDiskWarning(): void;
     /** Set by a step that ended the run without an error; the pipeline stops before the next step. */
     didFinish: boolean;
     /** The TILT_PORT the run was configured with, when the value parsed. */
@@ -232,6 +236,7 @@ export interface UpRun {
     /** The collision suffix claimCheckoutHost gave this checkout, applied once the start is real. */
     hostSuffix: string | null;
     tiltArgs: string[];
+    hasDisabledServices?: boolean;
     dryRunCommand: string;
     /** The port a running Tilt is watched on: the configured port, else the default. */
     watchedPort: number;
@@ -269,6 +274,11 @@ export interface UpRun {
  * every step's refusal goes through, and the products initialised empty.
  */
 export declare function createUpRun(stackName: string | undefined, options: UpOptions): UpRun;
+/**
+ * What `flisk up` starts: the stack selection, the --only expansion with its dependencies, and the profile filter.
+ * The empty-project refusal happens here too, before Tilt starts Traefik and Postgres for nothing (#3781).
+ */
+export declare function containerServiceSelection(run: UpRun): void;
 /**
  * The `flisk up` pipeline in order: the gates every run passes before a runtime is chosen, the runtime branches that
  * end the run early (git clone, --wait, fast no-op, inferred Node project, native run), and the container path.

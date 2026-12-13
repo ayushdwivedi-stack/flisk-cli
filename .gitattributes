@@ -21,3 +21,7 @@ Tiltfile.hbs text eol=lf
 
 # PowerShell scripts are stored and checked out as LF too (the plugin scanner accepts only eol=lf; pwsh and Windows PowerShell read LF).
 *.ps1 text eol=lf
+
+# Generated CLI build artifacts (verified by scripts/check-cli-dist.sh in CI) — collapse by default in GitHub PR diffs (#466).
+cli/dist/** linguist-generated=true
+cli/src/commands/command-specs.generated.ts linguist-generated=true

@@ -6,7 +6,7 @@ Run checks from the repository root unless a command says otherwise.
 
 | Change | Checks to run |
 |---|---|
-| CLI code or generated CLI behavior | `bun run typecheck`, `bun run lint`, `bun run test` |
+| CLI code or generated CLI behavior | `bun run typecheck`, `bun run lint`, `bun run test`, and `npm --prefix cli run check:dist` (see [Changing the CLI source](../../.github/CONTRIBUTING.md#changing-the-cli-source) for rebuilding `cli/dist/` and resolving generated-file conflicts) |
 | Engine/Starlark generator used by the CLI tests | Run `bun run typecheck`, `bun run lint`, and `cd cli && FLISK_REQUIRE_TILT=1 npm test`. The CI test job installs Tilt and sets this flag. |
 | Python engine test area | Install the test packages once with `python3 -m pip install -r tests/requirements.txt`, then run the relevant test file with `pytest`, or `make test-tilt-engine` for that suite. Some tests there fail on a clean checkout; see #700 for which and why. These Python checks are not run by `.github/workflows/ci.yml`. |
 | Docs only | Check links and commands you changed; read the page once as a newcomer. |
@@ -71,7 +71,9 @@ GitHub also adds **Grok**, **Claude**, and **Codex** buttons to the end of your 
 
 The [PR template](../../.github/pull_request_template.md) asks you to select the areas you changed and opens short instructions for each area. GitHub also adds matching `area:*` labels from changed paths and removes stale area labels when you push an updated diff. Labels organize the PR; workflow path rules decide which automation runs.
 
-- **Every pull request:** [CI](../../.github/workflows/ci.yml) runs lint, typecheck, CLI tests, and a package smoke check. Some extra CI jobs depend on which files changed or repository settings.
+- **Every pull request:** [CI](../../.github/workflows/ci.yml) runs lint, typecheck, CLI tests, and a package smoke check, gated by the required status checks **`📋 Summary`** and **`🧐 PR summary review`** (see [`.github/rulesets/main.json`](../../.github/rulesets/main.json)). Some extra CI jobs depend on which files changed or repository settings.
+- **Fork pull requests:** GitHub holds workflow runs from forks in `action_required` until a maintainer approves them for the current head commit (and again after each new push or branch update). When runs are waiting, the [fork CI notice workflow](../../.github/workflows/fork-ci-notice.yml) posts a single notice comment on the PR and removes it once CI starts. See [Approve CI for fork pull requests](04-review-a-pr.md#approve-ci-for-fork-pull-requests) for the maintainer procedure.
+- **Finding your run in the Actions tab:** the [Discord founding role bot](../../.github/workflows/discord-founding-role.yml) is dispatched every 5 hours by `workers/discord-bot-trigger`, so your seat badge can take up to 5 hours to arrive. To find CI runs, filter the Actions tab by workflow (`PR | CI | Checks` or `GEL`) or open the **Checks** tab on your PR directly.
 - **Runtime files changed:** the [E2E journeys gate](../../.github/workflows-disabled/e2e-journeys.yml) runs on every PR, and its quickstart suite runs when a changed file matches that suite's paths in `tests/e2e/journeys/quickstart/suite.json` (for example files under `cli/`, `runtime/engine/`, or `runtime/discovery/`).
 - **Framework example:** adding Vue, React, or another provider changes `cli/` and `runtime/engine/`, so both the always-run CI and Quickstart E2E run.
 - **Docs-only change:** the always-run CI still runs. the quickstart suite does not run unless the PR also changes one of its paths.

@@ -3,7 +3,7 @@
 /// <reference types="vite/client" />
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { recordingTools, resetSpawnMock } from "./test-support.js";
+import { createProjectFixture, recordingTools, resetSpawnMock } from "./test-support.js";
 
 beforeEach(() => {
   resetSpawnMock();
@@ -11,7 +11,9 @@ beforeEach(() => {
 
 import { createFliskTools } from "../../tools.js";
 
-describe("stack_assign, config_regenerate and resource_create return the structured envelope", () => {
+const fixture = createProjectFixture();
+
+describe("project and scaffold MCP tools return the structured envelope", () => {
   const find = (tools: ReturnType<typeof createFliskTools>, name: string) =>
     tools.find((t) => t.name === name);
 
@@ -162,6 +164,11 @@ describe("stack_assign, config_regenerate and resource_create return the structu
     });
     expect(seen[0]?.args).toEqual(["resource", "api", "--type=backend", "--stack=shop", "--json"]);
     expect(result).toEqual({ data: envelope, isError: false });
+    expect(result?.data).toMatchObject({
+      schemaVersion: 1,
+      data: { port: 4100, path: "services/shop/api" },
+      errors: [],
+    });
     expect(JSON.stringify(result?.data)).not.toContain("stderr");
   });
   it("returns the CLI's error with code and suggestions when the create fails", async () => {
@@ -181,9 +188,89 @@ describe("stack_assign, config_regenerate and resource_create return the structu
     expect(result?.isError).toBe(true);
     expect(result?.data).toEqual(envelope);
   });
+  it("returns project_init's CLI envelope with action and projectRoot", async () => {
+    const envelope = {
+      schemaVersion: 1,
+      data: {
+        action: "created",
+        projectRoot: fixture.projectDir,
+        projectName: "e1",
+        generatedFiles: [".flisk/project.json"],
+      },
+      errors: [],
+    };
+    const { seen, tools } = recordingTools(JSON.stringify(envelope));
+    const result = await find(tools, "project_init")?.handler({
+      projectPath: fixture.projectDir,
+      agentSkills: false,
+    });
+    expect(seen[0]?.args).toEqual(["project", "--no-agent-skills", "--yes", "--json"]);
+    expect(seen[0]?.cwd).toBe(fixture.projectDir);
+    expect(seen[0]?.timeoutMs).toBe(300_000);
+    expect(result).toEqual({ data: envelope, isError: false });
+    expect(result?.data).toMatchObject({
+      schemaVersion: 1,
+      data: { action: "created", projectRoot: fixture.projectDir },
+      errors: [],
+    });
+    expect(JSON.stringify(result?.data)).not.toContain("exitCode");
+    expect(JSON.stringify(result?.data)).not.toContain('"output"');
+  });
+  it("returns project_init's template clone envelope with data.path", async () => {
+    const clonePath = `${fixture.projectDir}/agent-stack`;
+    const envelope = {
+      schemaVersion: 1,
+      data: {
+        action: "cloned",
+        template: "agent-stack",
+        path: clonePath,
+        runtime: { docker: true, tilt: true },
+      },
+      errors: [],
+    };
+    const { seen, tools } = recordingTools(JSON.stringify(envelope));
+    const result = await find(tools, "project_init")?.handler({
+      projectPath: fixture.projectDir,
+      template: "agent-stack",
+    });
+    expect(seen[0]?.args).toEqual(["project", "agent-stack", "--yes", "--json"]);
+    expect(seen[0]?.cwd).toBe(fixture.projectDir);
+    expect(result).toEqual({ data: envelope, isError: false });
+    expect(result?.data).toMatchObject({
+      schemaVersion: 1,
+      data: { action: "cloned", template: "agent-stack", path: clonePath },
+      errors: [],
+    });
+    expect(JSON.stringify(result?.data)).not.toContain("projectRoot");
+    expect(JSON.stringify(result?.data)).not.toContain("exitCode");
+    expect(JSON.stringify(result?.data)).not.toContain('"output"');
+    expect(find(tools, "project_init")?.description).toMatch(/data\.path/);
+  });
+  it("returns project_templates in the shared envelope without running the CLI", async () => {
+    const run = async () => ({ exitCode: 0, stdout: "", stderr: "" });
+    const tools = createFliskTools(run);
+    const result = await find(tools, "project_templates")?.handler({});
+    expect(result?.isError).toBe(false);
+    expect(result?.data).toMatchObject({ schemaVersion: 1, errors: [] });
+    const envelope = result?.data as {
+      schemaVersion: number;
+      data: { templates: unknown[] };
+      errors: unknown[];
+    };
+    expect(envelope).toHaveProperty("data.templates");
+    expect(Array.isArray(envelope.data.templates)).toBe(true);
+    expect(envelope.data.templates).toHaveLength(17);
+    expect(Object.keys(envelope).sort()).toEqual(["data", "errors", "schemaVersion"]);
+  });
   it("no longer describes the output as text", () => {
     const tools = createFliskTools(async () => ({ exitCode: 0, stdout: "", stderr: "" }));
-    for (const name of ["stack_assign", "config_regenerate", "resource_create"]) {
+    for (const name of [
+      "stack_assign",
+      "config_regenerate",
+      "resource_create",
+      "project_init",
+      "project_templates",
+    ]) {
       expect(find(tools, name)?.description).not.toMatch(/\btext\b/i);
     }
   });

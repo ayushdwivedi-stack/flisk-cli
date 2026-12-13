@@ -23,7 +23,7 @@ describe("flisk completion", () => {
     },
   );
 
-  it("reports an unsupported shell and exits with status 1", async () => {
+  it("reports an unsupported shell and exits with status 2", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const { expectExit } = captureExit();
@@ -36,7 +36,7 @@ describe("flisk completion", () => {
         expect.stringContaining("Supported shells: bash, zsh, fish, powershell"),
       );
       expect(log).not.toHaveBeenCalled();
-      expectExit(1);
+      expectExit(2);
     } finally {
       error.mockRestore();
       log.mockRestore();
@@ -70,6 +70,17 @@ describe("flisk completion", () => {
       expect(await generate("fish")).toContain(
         "complete -c flisk -f -n '__fish_seen_subcommand_from runtime' -l json",
       );
+    });
+
+    it("exits with code 2 for an unsupported shell (#699)", async () => {
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { expectExit } = captureExit();
+      try {
+        await expect(runCompletionCommand(["bogus"])).rejects.toThrow("process.exit");
+        expectExit(2);
+      } finally {
+        err.mockRestore();
+      }
     });
   });
 });

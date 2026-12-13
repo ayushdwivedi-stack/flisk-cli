@@ -85,4 +85,32 @@ describe("doctor report fixFirst", () => {
     const expected = process.platform === "win32" ? undefined : ["container-runtime", "disk-space"];
     expect(report.data.fixFirst?.map((fix) => fix.checkId)).toEqual(expected);
   });
+
+  it("ranks failing Local service dependencies and Service commands ahead of Flisk installs warning (#714)", () => {
+    const installsWarn = {
+      name: "Flisk installs",
+      didPass: false,
+      isWarning: true,
+      message: "2 installs",
+    };
+    const localDepsFail = {
+      name: "Local service dependencies",
+      didPass: false,
+      message: "missing node_modules",
+      fix: "cd api && bun install",
+    };
+    const serviceCmdsFail = {
+      name: "Service commands",
+      didPass: false,
+      message: "vite not installed",
+      fix: "cd web && bun install",
+    };
+    const fixes = rankDoctorFixes([installsWarn, serviceCmdsFail, localDepsFail], "darwin");
+    expect(fixes.map((f) => f.check)).toEqual([
+      "Local service dependencies",
+      "Service commands",
+      "Flisk installs",
+    ]);
+    expect(fixes[0]?.command).toBe("cd api && bun install");
+  });
 });

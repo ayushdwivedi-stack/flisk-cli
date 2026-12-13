@@ -343,7 +343,9 @@ describe("infrastructure frameworks (--type database|queue|storage --framework .
       );
     }
     expect(() =>
-      assertInfraPresetOptions("minio", { image: "ghcr.io/acme/minio:1.0@sha256:abc" }),
+      assertInfraPresetOptions("minio", {
+        image: `ghcr.io/acme/minio:1.0@sha256:${"a".repeat(64)}`,
+      }),
     ).not.toThrow();
   });
 

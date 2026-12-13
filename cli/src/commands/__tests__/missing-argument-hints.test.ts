@@ -67,12 +67,12 @@ describe("--json for a missing argument keeps the envelope clean (#4246)", () =>
   it.each([
     [["run", "--json"], "service"],
     [["config", "explain", "--json"], "file"],
-  ])("flisk %s returns one USAGE envelope and nothing on stderr", (args, argument) => {
+  ])("flisk %s returns one USAGE envelope and a diagnostic on stderr", (args, argument) => {
     const result = runFlisk(args, { cwd: process.cwd() });
     expect(result.status).toBe(2);
-    expect(result.stderr).toBe("");
+    expect(result.stderr).toContain("Missing required argument");
     const envelope = parseEnvelope(result.stdout);
     expect(envelope.errors[0]?.code).toBe("USAGE");
-    expect(envelope.errors[0]?.message).toBe(`error: missing required argument '${argument}'`);
+    expect(envelope.errors[0]?.message).toBe(`Missing required argument '${argument}'`);
   });
 });

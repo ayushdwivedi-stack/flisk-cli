@@ -86,7 +86,8 @@ export function readDoctorProbe(env, probe, scope, name) {
  * one run from losing each other's entry.
  */
 export function writeDoctorProbe(env, probe, scope, result) {
-    if (!env.enabled || result.isSkipped)
+    // Skipped checks (`didPass: null`) are never cached; only pass/fail/warn verdicts are reused.
+    if (!env.enabled || result.isSkipped || result.didPass === null)
         return;
     try {
         const file = readStampFile(env.home);

@@ -41,6 +41,22 @@ describe("parseDemoRootOptions", () => {
     expect(parseDemoRootOptions(argv("demo", "--project=")).projectError).toBeDefined();
     expect(parseDemoRootOptions(argv("demo", "--project=my-stack")).projectError).toBeUndefined();
     expect(parseDemoRootOptions(argv("demo", "--project", "out")).project).toBe("out");
+    expect(parseDemoRootOptions(argv("demo", "--project", "out")).usedDeprecatedProject).toBe(true);
+  });
+
+  it("reads --dir as the demo destination without marking --project deprecated (#726)", () => {
+    expect(parseDemoRootOptions(argv("demo", "--dir")).projectError).toContain("--dir");
+    expect(parseDemoRootOptions(argv("demo", "--dir", "--keep")).projectError).toContain("--dir");
+    expect(parseDemoRootOptions(argv("demo", "--dir=")).projectError).toContain("--dir");
+    const equalForm = parseDemoRootOptions(argv("demo", "--dir=my-stack"));
+    expect(equalForm.projectError).toBeUndefined();
+    expect(equalForm.dir).toBe("my-stack");
+    expect(equalForm.usedDeprecatedProject).toBeFalsy();
+    const spaceForm = parseDemoRootOptions(argv("demo", "--dir", "out"));
+    expect(spaceForm.dir).toBe("out");
+    expect(spaceForm.unknownOption).toBeUndefined();
+    const both = parseDemoRootOptions(argv("demo", "--dir", "a", "--project", "b"));
+    expect(both.projectError).toContain("--dir");
   });
 
   it("reports an option the one-command flow does not know, such as --dry-run (#4487)", () => {

@@ -36,7 +36,7 @@ api_container() { running_container "$API"; }
 B1() { # scaffold a backend in the language under test
   log "B1 scaffold a $LANGUAGE backend${FRAMEWORK:+ with $FRAMEWORK}"
   common_scaffold backend "$API" --language "$LANGUAGE" ${FRAMEWORK:+--framework "$FRAMEWORK"} --stack "$STACK" --yes
-  [ -d "$DIR/services/$STACK/$API" ] || die "scaffolded backend directory missing under services/$STACK/$API"
+  [[ -d "$DIR/services/$STACK/$API" ]] || die "scaffolded backend directory missing under services/$STACK/$API"
 }
 
 B1b() { # regression for the unquoted Tilt local() path (manifest_resource.star): a service directory named with command substitution
@@ -62,7 +62,7 @@ B2() { # flisk up, then the backend is listed as a backend in flisk status
 B2b() { # the command in the probe directory name did not run, during discovery or during `flisk up`
   log "B2b probe directory name ran no command"
   local found; found="$(find "$DIR" -name "$PROBE_MARK" -print -quit 2>/dev/null)"
-  [ -z "$found" ] || die "a command in a service directory name ran; marker found at: $found"
+  [[ -z "$found" ]] || die "a command in a service directory name ran; marker found at: $found"
 }
 
 B3() { # the routed health check answers 200 through Traefik
@@ -88,7 +88,7 @@ B5() { # restart with Tilt unreachable prints one TILT_NOT_RUNNING error envelop
 }
 
 N1() { # a local-process Bun backend: `flisk resource --local` keeps `bun run dev`, `flisk up` with no Docker answers /health (#5403)
-  if [ "$LANGUAGE" != "bun" ]; then
+  if [[ "$LANGUAGE" != "bun" ]]; then
     log "N1 skipped: the local Bun command is only checked on the bun leg (LANGUAGE=$LANGUAGE)"
     return 0
   fi

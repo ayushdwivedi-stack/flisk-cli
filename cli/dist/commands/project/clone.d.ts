@@ -22,8 +22,43 @@ export declare function cloneProjectTemplate(templateName: string, targetDir: st
 }): Promise<string>;
 export declare const DEFAULT_PROJECT_JSON: ProjectConfig;
 /**
+ * The shape `.flisk/project.json` takes for a local-runtime project (#119): only the blocks the
+ * local runtime reads - `version`, `project` (name/version) and `discovery` (paths). The phase
+ * table, `enabledStacks` and `optional_infra` flags describe Docker/Tilt infrastructure a local
+ * project cannot use, so they are omitted; readers fall back to the current defaults for the
+ * missing blocks (`normalizeProjectConfig` in `generator/project-config.ts`).
+ */
+export declare const LOCAL_DEFAULT_PROJECT_JSON: {
+    version: string;
+    project: {
+        name: string;
+        version: string;
+    };
+    discovery: {
+        paths: string[];
+    };
+};
+/**
+ * True when a project root should get the trimmed local-runtime project.json (#119): every
+ * service runs as a local process and no service declares a stack (a stack would need the phase
+ * table to record it). Vacuously true for an empty folder. A missing or unreadable folder has no
+ * services, so it counts as local. The internal discovery is discarded afterwards
+ * (`clearDiscoveryCache`) so later discovery in the same process re-walks the folder instead of
+ * reusing this snapshot.
+ */
+export declare function isLocalRuntimeProject(projectRoot: string): boolean;
+/**
+ * Whether a raw parsed project.json already carries Docker content (#119): any non-empty
+ * `enabledStacks`/`services` list, or any `optional_infra` flag set to true. A `--force --yes`
+ * reset of such a file must rewrite the full shape, not trim it away.
+ */
+export declare function rawConfigHasDockerContent(raw: unknown): boolean;
+/**
  * Writes .flisk/project.json with the defaults `flisk project --yes` uses, and nothing else: no generated Tiltfile, Compose file,
  * .env or engine copy. `flisk up` uses it to adopt a directory of `command` services as a project, so `flisk down` and
- * `flisk doctor` find it afterwards.
+ * `flisk doctor` find it afterwards. A local-runtime project (every service a local process, or no services at all)
+ * gets the trimmed shape; anything needing Docker/Tilt gets the full file. Returns the config that was written.
  */
-export declare function writeDefaultProjectConfig(projectRoot: string): void;
+export declare function writeDefaultProjectConfig(projectRoot: string, options?: {
+    name?: string;
+}): ProjectConfig;

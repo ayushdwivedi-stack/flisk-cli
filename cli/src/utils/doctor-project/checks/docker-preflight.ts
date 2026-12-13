@@ -33,7 +33,7 @@ export function checkFrontendDockerPreflight(): CheckResult {
   if (frontends.length === 0) {
     return {
       name: "Frontend Docker Preflight",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "No frontend services to check",
     };
@@ -42,7 +42,7 @@ export function checkFrontendDockerPreflight(): CheckResult {
   if (resources.length === 0) {
     return {
       name: "Frontend Docker Preflight",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "All frontends build from their own Dockerfile",
     };

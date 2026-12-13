@@ -34,123 +34,93 @@ function findBash() {
 	return "bash";
 }
 
-function runAudit(cwd) {
-	const bash = findBash();
-	const stdout = execFileSync(bash, [SCRIPT_PATH], {
+function runAudit(t, fixture) {
+	const cwd = mkdtempSync(path.join(tmpdir(), "audit-test-"));
+	t.after(() => rmSync(cwd, { recursive: true, force: true }));
+
+	for (const [relativePath, content] of Object.entries(fixture)) {
+		const file = path.join(cwd, relativePath);
+		mkdirSync(path.dirname(file), { recursive: true });
+		writeFileSync(file, content);
+	}
+
+	const stdout = execFileSync(findBash(), [SCRIPT_PATH], {
 		cwd,
 		encoding: "utf8",
 		env: { ...process.env, NO_COLOR: "1" },
 	});
-	const files = readdirSync(cwd);
-	const reportName = files.find((name) => name.startsWith("codebase-audit-report-") && name.endsWith(".md"));
-	const reportContent = reportName ? readFileSync(path.join(cwd, reportName), "utf8") : "";
-	return { stdout, reportName, reportContent };
+	const reportName = readdirSync(cwd).find((name) => name.startsWith("codebase-audit-report-") && name.endsWith(".md"));
+	assert.ok(reportName, "audit report markdown file must be generated");
+	const reportContent = readFileSync(path.join(cwd, reportName), "utf8");
+	return { stdout, reportContent };
 }
 
-test("asserts report lists only the file with TODO when clean file is also present", () => {
-	const tempDir = mkdtempSync(path.join(tmpdir(), "audit-test-"));
-	try {
-		const cliDir = path.join(tempDir, "cli", "src");
-		mkdirSync(cliDir, { recursive: true });
-		writeFileSync(path.join(cliDir, "dirty.ts"), "// TODO: implement this feature\n");
-		writeFileSync(path.join(cliDir, "clean.ts"), "export const greeting = 'hello';\n");
+function assertMarkerCounts({ stdout, reportContent }, { cli, discovery = 0, engine = 0 }) {
+	const total = cli + discovery + engine;
+	const reportLines = reportContent.split("\n");
+	assert.ok(reportLines.includes(`- **Total markers found:** ${total}`));
+	assert.ok(reportLines.includes(`- **CLI (User-facing):** ${cli}`));
+	assert.ok(reportLines.includes(`- **Discovery:** ${discovery}`));
+	assert.ok(reportLines.includes(`- **Engine:** ${engine}`));
+	assert.ok(stdout.split("\n").includes(`Total markers found: ${total}`));
+}
 
-		const { stdout, reportName, reportContent } = runAudit(tempDir);
+test("asserts report lists only the file with TODO when clean file is also present", (t) => {
+	const audit = runAudit(t, {
+		"cli/src/dirty.ts": "// TODO: implement this feature\n",
+		"cli/src/clean.ts": "export const greeting = 'hello';\n",
+	});
 
-		assert.ok(reportName, "audit report markdown file must be generated");
-		assert.match(reportContent, /cli\/src\/dirty\.ts/);
-		assert.doesNotMatch(reportContent, /clean\.ts/);
-		assert.match(reportContent, /- \*\*Total markers found:\*\* 1\b/);
-		assert.match(reportContent, /- \*\*CLI \(User-facing\):\*\* 1\b/);
-		assert.match(reportContent, /- \*\*Discovery:\*\* 0\b/);
-		assert.match(reportContent, /- \*\*Engine:\*\* 0\b/);
-
-		assert.match(stdout, /cli\/src\/dirty\.ts/);
-		assert.doesNotMatch(stdout, /clean\.ts/);
-		assert.match(stdout, /Total markers found: 1\b/);
-	} finally {
-		rmSync(tempDir, { recursive: true, force: true });
-	}
+	assertMarkerCounts(audit, { cli: 1 });
+	assert.match(audit.reportContent, /cli\/src\/dirty\.ts/);
+	assert.doesNotMatch(audit.reportContent, /clean\.ts/);
+	assert.match(audit.stdout, /cli\/src\/dirty\.ts/);
+	assert.doesNotMatch(audit.stdout, /clean\.ts/);
 });
 
-test("reports zero findings in a clean workspace", () => {
-	const tempDir = mkdtempSync(path.join(tmpdir(), "audit-test-"));
-	try {
-		const cliDir = path.join(tempDir, "cli", "src");
-		const discoveryDir = path.join(tempDir, "discovery");
-		const engineDir = path.join(tempDir, "engine");
-		mkdirSync(cliDir, { recursive: true });
-		mkdirSync(discoveryDir, { recursive: true });
-		mkdirSync(engineDir, { recursive: true });
+test("ignores DEBUG and counts a real BUG marker", (t) => {
+	const audit = runAudit(t, {
+		"cli/src/markers.ts":
+			"// DEBUG debugger debug_log TODO_LIST FIXME_LATER XXX_VALUE HACK_FLAG\n// BUG: handle edge case\n",
+	});
 
-		writeFileSync(path.join(cliDir, "clean.ts"), "export const ready = true;\n");
-		writeFileSync(path.join(discoveryDir, "clean.py"), "def run():\n    pass\n");
-		writeFileSync(path.join(engineDir, "clean.star"), "def main():\n    pass\n");
-
-		const { stdout, reportName, reportContent } = runAudit(tempDir);
-
-		assert.ok(reportName, "audit report markdown file must be generated");
-		assert.match(reportContent, /- \*\*Total markers found:\*\* 0\b/);
-		assert.match(reportContent, /- \*\*CLI \(User-facing\):\*\* 0\b/);
-		assert.match(reportContent, /- \*\*Discovery:\*\* 0\b/);
-		assert.match(reportContent, /- \*\*Engine:\*\* 0\b/);
-		assert.match(reportContent, /No findings/);
-
-		assert.match(stdout, /Total markers found: 0\b/);
-		assert.match(stdout, /No technical debt markers found!/);
-	} finally {
-		rmSync(tempDir, { recursive: true, force: true });
-	}
+	assertMarkerCounts(audit, { cli: 1 });
+	assert.match(audit.reportContent, /2:\/\/ BUG: handle edge case/);
+	assert.doesNotMatch(audit.reportContent, /DEBUG|TODO_LIST/);
 });
 
-test("counts marker occurrences within a single file rather than only marked files", () => {
-	const tempDir = mkdtempSync(path.join(tmpdir(), "audit-test-"));
-	try {
-		const cliDir = path.join(tempDir, "cli", "src");
-		mkdirSync(cliDir, { recursive: true });
-		writeFileSync(path.join(cliDir, "multi.ts"), "// TODO: first task\nconst a = 1;\n// FIXME: second task\n");
+test("reports zero findings in a clean workspace", (t) => {
+	const audit = runAudit(t, {
+		"cli/src/clean.ts": "export const ready = true;\n",
+		"runtime/discovery/clean.py": "def run():\n    pass\n",
+		"runtime/engine/clean.star": "def main():\n    pass\n",
+	});
 
-		const { stdout, reportName, reportContent } = runAudit(tempDir);
-
-		assert.ok(reportName, "audit report markdown file must be generated");
-		assert.match(reportContent, /- \*\*Total markers found:\*\* 2\b/);
-		assert.match(reportContent, /- \*\*CLI \(User-facing\):\*\* 2\b/);
-		assert.match(stdout, /Total markers found: 2\b/);
-	} finally {
-		rmSync(tempDir, { recursive: true, force: true });
-	}
+	assertMarkerCounts(audit, { cli: 0 });
+	assert.match(audit.reportContent, /No findings/);
+	assert.doesNotMatch(audit.stdout, /Directory not found/);
+	assert.match(audit.stdout, /No technical debt markers found!/);
 });
 
-test("categorizes markers across CLI, discovery, and engine", () => {
-	const tempDir = mkdtempSync(path.join(tmpdir(), "audit-test-"));
-	try {
-		const cliDir = path.join(tempDir, "cli", "src");
-		const discoveryDir = path.join(tempDir, "discovery");
-		const engineDir = path.join(tempDir, "engine");
-		mkdirSync(cliDir, { recursive: true });
-		mkdirSync(discoveryDir, { recursive: true });
-		mkdirSync(engineDir, { recursive: true });
+test("counts marker occurrences within a single file rather than only marked files", (t) => {
+	const audit = runAudit(t, {
+		"cli/src/multi.ts": "// TODO: first task\nconst a = 1;\n// FIXME: second task\n",
+	});
 
-		writeFileSync(path.join(cliDir, "feature.tsx"), "// FIXME: fix alignment\n");
-		writeFileSync(path.join(discoveryDir, "scanner.py"), "# BUG: handle edge case\n");
-		writeFileSync(path.join(discoveryDir, "clean.py"), "x = 10\n");
-		writeFileSync(path.join(engineDir, "pipeline.star"), "# HACK: workaround upstream\n");
+	assertMarkerCounts(audit, { cli: 2 });
+});
 
-		const { stdout, reportName, reportContent } = runAudit(tempDir);
+test("categorizes markers across CLI, discovery, and engine", (t) => {
+	const audit = runAudit(t, {
+		"cli/src/feature.tsx": "// FIXME: fix alignment\n",
+		"runtime/discovery/scanner.py": "# BUG: handle edge case\n",
+		"runtime/discovery/clean.py": "x = 10\n",
+		"runtime/engine/pipeline.star": "# HACK: workaround upstream\n",
+	});
 
-		assert.ok(reportName, "audit report markdown file must be generated");
-		assert.match(reportContent, /- \*\*Total markers found:\*\* 3\b/);
-		assert.match(reportContent, /- \*\*CLI \(User-facing\):\*\* 1\b/);
-		assert.match(reportContent, /- \*\*Discovery:\*\* 1\b/);
-		assert.match(reportContent, /- \*\*Engine:\*\* 1\b/);
-
-		assert.match(reportContent, /cli\/src\/feature\.tsx/);
-		assert.match(reportContent, /discovery\/scanner\.py/);
-		assert.match(reportContent, /engine\/pipeline\.star/);
-		assert.doesNotMatch(reportContent, /clean\.py/);
-
-		assert.match(stdout, /Total markers found: 3\b/);
-	} finally {
-		rmSync(tempDir, { recursive: true, force: true });
-	}
+	assertMarkerCounts(audit, { cli: 1, discovery: 1, engine: 1 });
+	assert.match(audit.reportContent, /cli\/src\/feature\.tsx/);
+	assert.match(audit.reportContent, /runtime\/discovery\/scanner\.py/);
+	assert.match(audit.reportContent, /runtime\/engine\/pipeline\.star/);
+	assert.doesNotMatch(audit.reportContent, /clean\.py/);
 });

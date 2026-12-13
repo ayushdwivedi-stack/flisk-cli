@@ -215,6 +215,56 @@ describe("applyPremiumOverlay", () => {
     ).toContain("REAL premium c4 diagram generator");
   });
 
+  it("prints the unlocked line without a file count (#148)", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
+    fixtureTarball ??= buildFixtureTarball();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(() => new Response(new Uint8Array(fixtureTarball))),
+    );
+    const stderrLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    try {
+      expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(true);
+      const lines = stderrLog.mock.calls.flat().join("\n").split("\n");
+      expect(lines).toContain("✓ Premium resources unlocked");
+      expect(stderrLog.mock.calls.flat().join("\n")).not.toMatch(
+        /Premium resources unlocked \(\d+ files?\)/,
+      );
+    } finally {
+      stderrLog.mockRestore();
+    }
+  });
+
+  it("stays silent and returns false when the bundle changes nothing (#148)", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
+    fixtureTarball ??= buildFixtureTarball();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(() => new Response(new Uint8Array(fixtureTarball))),
+    );
+    // The destination already holds exactly what the bundle would write.
+    writeFileSync(
+      join(destDir, "engine/topologies/tilt/generators/typescript/playwright_config.star"),
+      "# REAL premium playwright config\ndef generate_playwright_config(): pass\n",
+    );
+    writeFileSync(
+      join(destDir, "engine/topologies/tilt/generators/c4_diagram.star"),
+      "# REAL premium c4 diagram generator\n",
+    );
+    const stderrLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stdoutLog = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    try {
+      expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
+      expect(stderrLog.mock.calls.flat().join("\n")).not.toContain("Premium resources unlocked");
+      expect(stdoutLog).not.toHaveBeenCalled();
+    } finally {
+      stderrLog.mockRestore();
+      stdoutLog.mockRestore();
+    }
+  });
+
   it("prints routine bundle diagnostics only when enabled and routes non-TTY output to stderr", async () => {
     process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
     fixtureTarball ??= buildFixtureTarball();
@@ -237,16 +287,22 @@ describe("applyPremiumOverlay", () => {
         "Premium bundle missing mapped files",
       );
       expect(stderrLog.mock.calls.flat().join("\n")).toContain("✓ Premium resources unlocked");
+      // The line carries no file count: the overlaid files live in the git-ignored engine
+      // output, so a count can never match the tracked files the project changed (#148).
+      expect(stderrLog.mock.calls.flat().join("\n")).not.toMatch(
+        /Premium resources unlocked \(\d+ files?\)/,
+      );
 
       stdoutLog.mockClear();
       stdoutInfo.mockClear();
       stderrLog.mockClear();
       vi.stubEnv("FLISK_PREMIUM_DIAGNOSTICS", "1");
-      expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(true);
-      expect(stdoutLog).not.toHaveBeenCalled();
-      expect(stdoutInfo).not.toHaveBeenCalled();
+      // A second run over the already-overlaid files changes nothing, so it unlocks
+      // nothing new: it returns false and prints no unlocked line (#148).
+      expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
       expect(stderrLog.mock.calls.flat().join("\n")).toContain("Premium bundle cache: hit");
       expect(stderrLog.mock.calls.flat().join("\n")).toContain("Premium bundle contents:");
+      expect(stderrLog.mock.calls.flat().join("\n")).not.toContain("✓ Premium resources unlocked");
     } finally {
       stdoutLog.mockRestore();
       stdoutInfo.mockRestore();
@@ -269,18 +325,33 @@ describe("applyPremiumOverlay", () => {
     const stdoutInfo = vi.spyOn(console, "info").mockImplementation(() => {});
     const stderrLog = vi.spyOn(console, "error").mockImplementation(() => {});
     const { applyPremiumOverlay, hasDddLicense } = await import("../extension-fetch.js");
+    // Puts the stub contents back so the next overlay run has files to change again.
+    const restub = () => {
+      writeFileSync(
+        join(destDir, "engine/topologies/tilt/generators/typescript/playwright_config.star"),
+        "# unlicensed stub\n",
+      );
+      writeFileSync(join(destDir, "engine/topologies/tilt/generators/c4_diagram.star"), "# stub\n");
+    };
     try {
       Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
       vi.stubEnv("FLISK_PREMIUM_DIAGNOSTICS", "1");
 
       expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(true);
       expect(stdoutLog.mock.calls.flat().join("\n")).toContain("✓ Premium resources unlocked");
+      expect(stdoutLog.mock.calls.flat().join("\n")).not.toMatch(
+        /Premium resources unlocked \(\d+ files?\)/,
+      );
       expect(stdoutInfo.mock.calls.flat().join("\n")).toContain("Premium bundle contents:");
+      expect(stdoutInfo.mock.calls.flat().join("\n")).toContain(
+        "🔎 Premium resources changed: engine/topologies/tilt/generators/typescript/playwright_config.star, engine/topologies/tilt/generators/c4_diagram.star",
+      );
       expect(stderrLog).not.toHaveBeenCalled();
 
       stdoutLog.mockClear();
       stdoutInfo.mockClear();
       stderrLog.mockClear();
+      restub();
       expect(await applyPremiumOverlay(projectRoot, destDir, { quiet: true })).toBe(true);
       expect(await hasDddLicense(projectRoot, { quiet: true })).toBe(true);
       expect(stdoutLog).not.toHaveBeenCalled();
@@ -291,6 +362,7 @@ describe("applyPremiumOverlay", () => {
       stdoutLog.mockClear();
       stdoutInfo.mockClear();
       stderrLog.mockClear();
+      restub();
       process.argv = ["node", "flisk", "resource", "q1", "--json"];
       expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(true);
       expect(stdoutLog).not.toHaveBeenCalled();

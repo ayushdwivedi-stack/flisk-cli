@@ -50,7 +50,7 @@ async function probeDockerNetwork(exec: ExecAsync): Promise<CheckResult> {
     }
     return {
       name: "Docker networks",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Could not test network creation",
     };

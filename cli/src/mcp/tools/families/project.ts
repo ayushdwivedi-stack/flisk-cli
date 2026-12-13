@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { FliskError } from "../../../utils/errors.js";
+import { createMachineEnvelope } from "../../../utils/machine-output.js";
 import { listProjectTemplates, PROJECT_TEMPLATES } from "../../../utils/project-templates.js";
 import type { McpToolResult } from "../../server.js";
 import { argSpec, guard, mcpArg, option, positional } from "../../spec-args.js";
@@ -25,9 +26,12 @@ export function buildProjectInfoArgs(): string[] {
   return projectInfoArgs.build({});
 }
 
-/** `project_templates` is data the server already has; no CLI run. */
+/**
+ * `project_templates` is data the server already has; no CLI run. Returns the same
+ * `{schemaVersion, data:{templates}, errors}` envelope as `flisk project --list --json`.
+ */
 export const projectTemplatesRun = () => async (): Promise<McpToolResult> => ({
-  data: { templates: listProjectTemplates() },
+  data: createMachineEnvelope({ templates: listProjectTemplates() }),
   isError: false,
 });
 
@@ -73,10 +77,11 @@ export const projectInitArgs = argSpec(
       description: "Blank project only: write the Flisk agent skills and AGENTS.md (default true)",
     }),
     "--yes",
+    "--json",
   ],
 );
 
-/** `flisk project [template] --yes`. Never `--force`, which overwrites an existing .flisk/project.json. */
+/** `flisk project [template] --yes --json`. Never `--force`, which overwrites an existing .flisk/project.json. */
 export function buildProjectInitArgs(args: Record<string, unknown>): string[] {
   return projectInitArgs.build(args);
 }

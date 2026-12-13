@@ -1,7 +1,7 @@
 {
   "name": "flisk-cli-internal",
   "private": true,
-  "version": "1.4.78",
+  "version": "1.4.85",
   "description": "Flisk: local development for multi-service apps, started with one command.",
   "keywords": [
     "flisk",
@@ -64,7 +64,7 @@
     "@biomejs/biome": "^2.5.13",
     "@types/node": "^26.6.5",
     "@types/react": "^19.3.0",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
     "ajv": "^8.20.0",
     "chalk": "^6.0.1",
     "esbuild": "^0.28.2",

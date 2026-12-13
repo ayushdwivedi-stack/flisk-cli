@@ -216,6 +216,14 @@ describe.each(["files", "postgres"] as const)("%s durability template", (durabil
     expect(index).toContain("return sendJson(res, 404, { error: 'not_found' });");
     expect(index).toContain("return sendJson(res, 500, { error: 'internal_error' });");
   });
+
+  it("answers GET /session with 404 session_not_found when no checkpoint exists (#485)", () => {
+    expect(index).toContain("const checkpoint = await store.find(sessionId);");
+    expect(index).toContain(
+      "if (!checkpoint) return sendJson(res, 404, { error: 'session_not_found', sessionId });",
+    );
+    expect(index).toContain("res.setHeader('x-session-exists', 'true');");
+  });
 });
 
 describe("files durability template", () => {

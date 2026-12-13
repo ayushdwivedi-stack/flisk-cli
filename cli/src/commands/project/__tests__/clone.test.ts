@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { normalizeProjectConfig } from "../../../generator/project-config.js";
 import {
   captureExit,
   createTempDir,
@@ -95,14 +96,175 @@ describe("writeDefaultProjectConfig", () => {
     expect(config.project.name).toBe("my-app-v2");
     expect(config.project.version).toBe("1.0.0");
     expect(config.discovery.paths).toEqual(["services/*/*"]);
-    expect(config.phases.pre_alpha.enabledStacks).toEqual(
-      DEFAULT_PROJECT_JSON.phases.pre_alpha.enabledStacks,
-    );
+    // The file is trimmed (#119), so the phase table comes from the defaults at read time.
+    const normalized = normalizeProjectConfig(config);
+    expect(normalized.ok).toBe(true);
+    if (normalized.ok) {
+      expect(normalized.config.phases.pre_alpha.enabledStacks).toEqual(
+        DEFAULT_PROJECT_JSON.phases.pre_alpha.enabledStacks,
+      );
+    }
   });
 
   it("does not mutate DEFAULT_PROJECT_JSON", () => {
     writeDefaultProjectConfig(join(createTempDir(), "some-app"));
     expect(DEFAULT_PROJECT_JSON.project.name).toBe("");
+  });
+
+  it("writes the trimmed local-runtime shape for an empty folder (#119)", () => {
+    const root = join(createTempDir(), "local-app");
+
+    writeDefaultProjectConfig(root);
+
+    const raw = readFileSync(join(root, ".flisk", "project.json"), "utf-8");
+    expect(JSON.parse(raw)).toEqual({
+      version: "1.0",
+      project: { name: "local-app", version: "1.0.0" },
+      discovery: { paths: ["services/*/*"] },
+    });
+    expect(raw.trimEnd().split("\n").length).toBeLessThan(15);
+  });
+
+  it("writes the trimmed shape for a local-process service with no stack (#119)", () => {
+    const root = createTempDir();
+    const serviceDir = join(root, "services", "app", "api");
+    mkdirSync(serviceDir, { recursive: true });
+    writeFileSync(
+      join(serviceDir, "service.json"),
+      JSON.stringify({
+        appName: "api",
+        appType: "backend",
+        command: "node server.js",
+        port: 3000,
+      }),
+    );
+
+    writeDefaultProjectConfig(root);
+
+    const raw = JSON.parse(readFileSync(join(root, ".flisk", "project.json"), "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(raw)).toEqual(["version", "project", "discovery"]);
+  });
+
+  it("writes the full shape when a service needs Docker (#119)", () => {
+    const root = createTempDir();
+    const serviceDir = join(root, "services", "shop", "api");
+    mkdirSync(serviceDir, { recursive: true });
+    writeFileSync(
+      join(serviceDir, "service.json"),
+      JSON.stringify({
+        appName: "api",
+        appType: "backend",
+        dockerfile: "Dockerfile",
+        port: 3000,
+      }),
+    );
+    writeFileSync(join(serviceDir, "Dockerfile"), "FROM node:22\n");
+
+    writeDefaultProjectConfig(root);
+
+    const raw = JSON.parse(readFileSync(join(root, ".flisk", "project.json"), "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(raw)).toEqual([
+      "version",
+      "project",
+      "phases",
+      "optional_infra",
+      "discovery",
+      "overrides",
+    ]);
+  });
+
+  it("writes the full shape for an image-only project (#119)", () => {
+    const root = createTempDir();
+    const serviceDir = join(root, "services", "shop", "postgres");
+    mkdirSync(serviceDir, { recursive: true });
+    writeFileSync(
+      join(serviceDir, "service.json"),
+      JSON.stringify({
+        appName: "postgres",
+        appType: "backend",
+        image: "postgres:15-alpine",
+        port: 5432,
+      }),
+    );
+
+    writeDefaultProjectConfig(root);
+
+    const raw = JSON.parse(readFileSync(join(root, ".flisk", "project.json"), "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(raw)).toEqual([
+      "version",
+      "project",
+      "phases",
+      "optional_infra",
+      "discovery",
+      "overrides",
+    ]);
+  });
+
+  it("writes the trimmed shape for a mixed local-process plus image project (#119)", () => {
+    const root = createTempDir();
+    const apiDir = join(root, "services", "shop", "api");
+    mkdirSync(apiDir, { recursive: true });
+    writeFileSync(
+      join(apiDir, "service.json"),
+      JSON.stringify({
+        appName: "api",
+        appType: "backend",
+        command: "node server.js",
+        port: 3000,
+      }),
+    );
+    const dbDir = join(root, "services", "shop", "postgres");
+    mkdirSync(dbDir, { recursive: true });
+    writeFileSync(
+      join(dbDir, "service.json"),
+      JSON.stringify({
+        appName: "postgres",
+        appType: "backend",
+        image: "postgres:15-alpine",
+        port: 5432,
+      }),
+    );
+
+    writeDefaultProjectConfig(root);
+
+    const raw = JSON.parse(readFileSync(join(root, ".flisk", "project.json"), "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(raw)).toEqual(["version", "project", "discovery"]);
+  });
+
+  it("writes the full shape when a local-process service declares a stack (#119)", () => {
+    const root = createTempDir();
+    const serviceDir = join(root, "services", "shop", "api");
+    mkdirSync(serviceDir, { recursive: true });
+    writeFileSync(
+      join(serviceDir, "service.json"),
+      JSON.stringify({
+        appName: "api",
+        appType: "backend",
+        command: "node server.js",
+        stack: "shop",
+        port: 3000,
+      }),
+    );
+
+    writeDefaultProjectConfig(root);
+
+    const raw = JSON.parse(readFileSync(join(root, ".flisk", "project.json"), "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(raw)).toContain("phases");
   });
 });
 

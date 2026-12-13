@@ -1,9 +1,9 @@
 # Multi-Agent Git Worktree Stack Isolation — Empirical Investigation & Architecture
 
-**Issue:** [#3406](https://github.com/flisk-sh/flisk/issues/3406)  
+**Issue:** `#3406` (historical flisk-sh/flisk reference)
 **Date:** 2026-11-10  
 **Tested on:** Flisk CLI v1.4.47, Docker Engine 29.8.2, macOS Darwin arm64 (Apple M4).  
-**Related Issues:** [#3123](https://github.com/flisk-sh/flisk/issues/3123) (guide on running many agents with one stack each), [#3126](https://github.com/flisk-sh/flisk/issues/3126) (guidance suggesting one worktree per agent).
+**Related Issues:** `#3123` (historical flisk-sh/flisk reference) (guide on running many agents with one stack each), `#3126` (historical flisk-sh/flisk reference) (guidance suggesting one worktree per agent).
 
 ---
 

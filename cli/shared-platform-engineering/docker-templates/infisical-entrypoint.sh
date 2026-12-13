@@ -523,12 +523,15 @@ main() {
   
   # Fetch secrets in plain format (KEY=VALUE per line)
   # Use a temporary file and remove it before exec (EXIT traps do not fire across exec)
-  _fi_temp_secrets=$(mktemp)
   # A signal must stop the startup after cleanup: a trap action that only removes the file would return and let the
   # entrypoint continue to exec without the fetched secrets.
+  # Install the traps BEFORE mktemp creates the file: a signal that lands between creation and trap installation kills
+  # the shell with the default action and leaks the plaintext file (the CI dash flake). With the traps first, dash
+  # defers the pending signal until mktemp returns, so cleanup runs with the path known and the startup exits 143.
   trap cleanup_temp_secrets EXIT
   trap 'cleanup_temp_secrets; exit 130' INT
   trap 'cleanup_temp_secrets; exit 143' TERM
+  _fi_temp_secrets=$(mktemp)
 
   infisical secrets \
     --domain="$INFISICAL_SITE_URL" \

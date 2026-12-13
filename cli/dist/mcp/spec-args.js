@@ -20,7 +20,8 @@
  */
 import { COMMAND_SPECS } from "../commands/command-specs.generated.js";
 import { FliskError } from "../utils/errors.js";
-import { isValidCursor } from "../utils/log-cursors.js";
+import { JsonCommandError } from "../utils/json-command.js";
+import { isOutOfRangeCursor, isValidCursor } from "../utils/log-cursors.js";
 import { flag, names, optionalChoice, optionalName, optionalPath, optionalPort, optionalProjectName, } from "./tools/shared.js";
 export { flag, names, optionalChoice, optionalName, optionalPath, optionalPort, optionalProjectName, };
 const SINCE = /^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/;
@@ -203,24 +204,21 @@ function readValue(binding, raw) {
             if (!Number.isInteger(value) ||
                 (row.min !== undefined && value < row.min) ||
                 (row.max !== undefined && value > row.max)) {
-                throw new FliskError(row.invalid ?? `${arg} must be an integer`, [
-                    ...(row.suggestions ?? []),
-                ]);
+                throw new JsonCommandError("USAGE", row.invalid ?? `${arg} must be an integer`, [...(row.suggestions ?? [])], 2);
             }
             break;
         case "duration":
             if (typeof value !== "string" || !SINCE.test(value)) {
-                throw new FliskError(row.invalid ?? `${arg} must be a duration such as 30s, 5m or 1h`, [
-                    ...(row.suggestions ?? []),
-                ]);
+                throw new JsonCommandError("USAGE", row.invalid ?? `${arg} must be a duration such as 30s, 5m or 1h`, [...(row.suggestions ?? [])], 2);
             }
             break;
         case "cursor": {
             const cursor = typeof value === "number" ? String(value) : value;
             if (typeof cursor !== "string" || !isValidCursor(cursor)) {
-                throw new FliskError(row.invalid ?? `${arg} must be a non-negative integer cursor`, [
-                    ...(row.suggestions ?? []),
-                ]);
+                const message = typeof cursor === "string" && isOutOfRangeCursor(cursor)
+                    ? `${arg} is out of range; use data.nextCursor from a previous flisk logs --json read (max 9007199254740991)`
+                    : `${arg} must be a non-negative integer cursor`;
+                throw new JsonCommandError("USAGE", row.invalid ?? message, [...(row.suggestions ?? [])], 2);
             }
             value = cursor;
             break;
@@ -229,7 +227,7 @@ function readValue(binding, raw) {
             const choices = row.choices ?? binding.option?.spec.argChoices ?? binding.argument?.argChoices ?? [];
             if (row.invalid !== undefined) {
                 if (typeof value !== "string" || !choices.includes(value)) {
-                    throw new FliskError(row.invalid, [...(row.suggestions ?? [])]);
+                    throw new JsonCommandError("USAGE", row.invalid, [...(row.suggestions ?? [])], 2);
                 }
             }
             else {

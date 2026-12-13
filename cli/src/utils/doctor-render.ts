@@ -39,13 +39,13 @@ export function printDoctorResults(
   options: { problemsOnly?: boolean } = {},
 ): void {
   for (const result of orderDoctorResults(list)) {
-    if (!result.didPass && !result.isSkipped && !result.isWarning) {
+    if (result.didPass === false && !result.isSkipped && !result.isWarning) {
       console.log(`${chalk.red("✗")} ${result.message}`);
       if (result.fix) console.log(`${chalk.blue("ℹ")} Fix: ${result.fix}`);
     } else if (result.isWarning) {
       console.log(`${chalk.yellow("⚠")} ${chalk.yellow(result.message)}`);
       if (result.fix) console.log(`${chalk.blue("ℹ")} Fix: ${result.fix}`);
-    } else if (result.isSkipped) {
+    } else if (result.isSkipped || result.didPass === null) {
       if (!options.problemsOnly) {
         console.log(`${chalk.gray("○")} ${chalk.gray(result.message)}`);
         if (result.fix) console.log(`${chalk.blue("ℹ")} ${result.fix}`);
@@ -82,7 +82,7 @@ export function renderDoctorOutput(
       if (projectResults.length > 0) {
         printDoctorResults(projectResults, options);
       }
-    } else {
+    } else if (!options.problemsOnly) {
       console.log(
         `${chalk.gray("○")} ${chalk.gray("Not in a Flisk project, so project checks were skipped")}`,
       );
@@ -94,9 +94,15 @@ export function renderDoctorOutput(
   } else {
     printDoctorResults(results, options);
     console.log("");
+    if (options.problemsOnly) {
+      console.log(formatDoctorSummary(results));
+      console.log("");
+    }
     printFixFirst();
 
-    const allPassed = results.every((check) => check.didPass || check.isSkipped || check.isWarning);
+    const allPassed = results.every(
+      (check) => check.didPass === true || Boolean(check.isSkipped) || Boolean(check.isWarning),
+    );
     if (allPassed && !inProject && !options.problemsOnly) {
       console.log(
         `${chalk.gray("○")} ${chalk.gray("Not in a Flisk project, so project checks were skipped")}`,

@@ -7,6 +7,7 @@ import { FliskError } from "../../../utils/errors.js";
 import { JsonCommandError } from "../../../utils/json-command.js";
 import {
   assertCompatibleStackOptions,
+  assertJsonStackMode,
   assertNoExtraStackArguments,
   assertNonInteractiveInputs,
   isBareStackListRequest,
@@ -63,8 +64,29 @@ describe("assertNoExtraStackArguments", () => {
       caught = error;
     }
     expect(caught).toBeInstanceOf(FliskError);
-    expect((caught as FliskError).message).toBe("Assign one resource by naming the stack first.");
-    expect((caught as FliskError).suggestions).toContain("flisk stack core --resources users-api");
+    expect((caught as FliskError).message).toBe(
+      "Use: flisk stack core --resources users-api --yes",
+    );
+  });
+
+  it("omits --yes from the `stack assign` hint in a terminal", () => {
+    expect(() =>
+      assertNoExtraStackArguments("assign", ["users-api", "core"], { isTTY: true }),
+    ).toThrow("Use: flisk stack core --resources users-api");
+    expect(() =>
+      assertNoExtraStackArguments("assign", ["users-api", "core"], { isTTY: true }),
+    ).not.toThrow("--yes");
+  });
+
+  it("hints --move when the resource is already in another stack", () => {
+    expect(() =>
+      assertNoExtraStackArguments("assign", ["users-api", "core"], {
+        isTTY: true,
+        stackOf: () => "legacy",
+      }),
+    ).toThrow(
+      "users-api is in stack legacy. Move it with: flisk stack core --move --resources users-api --yes",
+    );
   });
 
   it("points `stack create <name>` at assignment", () => {
@@ -125,6 +147,48 @@ describe("assertCompatibleStackOptions", () => {
     [undefined, {}],
   ])("accepts %s with %o", (stackName, options) => {
     expect(() => assertCompatibleStackOptions(stackName, options)).not.toThrow();
+  });
+});
+
+describe("assertJsonStackMode", () => {
+  it.each([
+    ["undefined", undefined, { json: true, list: true }],
+    ["list positional", "list", { json: true }],
+    ["core", "core", { json: true, resources: ["api"] }],
+    [undefined, undefined, { json: true, remove: true, resources: ["api"] }],
+  ])("accepts --json with an allowed mode (stack %s)", (_label, stackName, options) => {
+    expect(() => assertJsonStackMode(stackName, options)).not.toThrow();
+  });
+
+  it.each([
+    ["move without --resources", "core", { json: true, move: true }],
+    ["remove without --resources", undefined, { json: true, remove: true }],
+    ["remove with a stack name", "core", { json: true, remove: true }],
+  ])("leaves %s to assertCompatibleStackOptions", (_label, stackName, options) => {
+    expect(() => assertJsonStackMode(stackName, options)).not.toThrow();
+    expect(() => assertCompatibleStackOptions(stackName, options)).toThrow(FliskError);
+  });
+
+  it.each([
+    ["core", { json: true }],
+    [undefined, { json: true }],
+  ])("rejects --json with no mode (stack %s, %o) before any output", (stackName, options) => {
+    let caught: unknown;
+    try {
+      assertJsonStackMode(stackName, options);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(JsonCommandError);
+    expect((caught as JsonCommandError).code).toBe("USAGE");
+    expect((caught as JsonCommandError).exitCode).toBe(2);
+    expect((caught as JsonCommandError).message).toBe(
+      "--json needs --list, <stack> --resources <name...>, or --remove --resources <name...>",
+    );
+  });
+
+  it("does nothing without --json", () => {
+    expect(() => assertJsonStackMode("core", {})).not.toThrow();
   });
 });
 

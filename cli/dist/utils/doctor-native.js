@@ -46,7 +46,11 @@ export function checkNativeCommands(resources, find = findOnPath, readFile) {
         };
     }
     const fromScripts = missing.filter((finding) => finding.script !== undefined);
-    const guidance = [...new Set(fromScripts.map((finding) => installGuidance(finding.program)))];
+    const guidance = [
+        ...new Set(fromScripts.map((finding) => finding.install
+            ? `Run \`${finding.install}\` in the ${finding.name} folder.`
+            : installGuidance(finding.program))),
+    ];
     return {
         name: "Service commands",
         didPass: false,
@@ -336,7 +340,7 @@ export async function checkNativeServiceHealth(projectRoot, resources, timeoutMs
     if (!state || !isProcessAlive(state.pid)) {
         return {
             name: "Service Health",
-            didPass: true,
+            didPass: null,
             isSkipped: true,
             message: "Not running - start it with flisk up",
         };

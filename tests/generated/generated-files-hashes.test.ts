@@ -76,7 +76,8 @@ const GENERATED: Array<{ file: string; sha256: string; contains: string[] }> = [
       "bun-hoisted-symlink-fix.sh",
       "2655a4c8e3d3bf804ad38c1c4c600d4d54b11c492854b6fdb60bf1bd0fe142c9",
     ],
-    ["infisical-entrypoint.sh", "2a1599a7eb7c1a47f91b96d5ea9f7241f1deb7d7e78ab4a22e2f0a6bf344f0b9"],
+    // Re-pinned when the signal traps moved before mktemp creates the secrets file.
+    ["infisical-entrypoint.sh", "a33e25701485eb51eea249998e43be987ad25afbfc012f96e518f4e053345e9d"],
     ["install-deps.sh", "721d7b4f8f11033d67fedf6358d52831b3c6f2500d8690432e4eab2bcb80690f"],
     [
       "prisma-bun-client-link-fix.sh",

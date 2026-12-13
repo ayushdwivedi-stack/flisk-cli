@@ -24,15 +24,17 @@ export function isBareStackListRequest(stackName) {
  * Reject positional arguments beyond the stack name, with hints for the two
  * command shapes people most often mean (`stack assign` and `stack create`).
  */
-export function assertNoExtraStackArguments(stackName, extra) {
+export function assertNoExtraStackArguments(stackName, extra, context = {}) {
     if (!extra.length)
         return;
     if (stackName === "assign" && extra.length === 2) {
         const [resource, stack] = extra;
-        throw new FliskError("Assign one resource by naming the stack first.", [
-            `flisk stack ${stack} --resources ${resource}`,
-            "List resources without a stack: flisk stack --list",
-        ]);
+        const yes = context.isTTY === true ? "" : " --yes";
+        const currentStack = context.stackOf?.(resource);
+        const message = currentStack && currentStack !== stack
+            ? `${resource} is in stack ${currentStack}. Move it with: flisk stack ${stack} --move --resources ${resource} --yes`
+            : `Use: flisk stack ${stack} --resources ${resource}${yes}`;
+        throw new FliskError(message, ["List resources without a stack: flisk stack --list"]);
     }
     if (stackName === "create" && extra.length === 1) {
         throw new FliskError("A stack is created when you assign resources to it.", [
@@ -78,6 +80,28 @@ export function assertCompatibleStackOptions(stackName, options) {
             "Pick another stack name, for example: flisk stack core --resources <name...>",
         ]);
     }
+}
+/**
+ * --json needs --list, <stack> --resources, or --remove --resources before anything
+ * is printed. Checked up front so a bare `flisk stack <name> --json` fails as a usage
+ * error instead of rendering the human screen and then failing on the prompt it
+ * would need. --move and --remove are skipped: assertCompatibleStackOptions already
+ * rejects them without --resources, with its own messages, and those stay unchanged.
+ */
+export function assertJsonStackMode(stackName, options) {
+    if (!options.json)
+        return;
+    if (options.move || options.remove)
+        return;
+    if (options.list || isBareStackListRequest(stackName))
+        return;
+    if (options.resources !== undefined)
+        return;
+    throw new JsonCommandError("USAGE", "--json needs --list, <stack> --resources <name...>, or --remove --resources <name...>", [
+        "flisk stack --list --json",
+        "flisk stack <stack> --resources <name...> --json",
+        "flisk stack --remove --resources <name...> --json",
+    ], 2);
 }
 /**
  * --json never prompts: it takes the same arguments as a run without a

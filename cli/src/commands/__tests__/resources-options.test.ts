@@ -40,7 +40,7 @@ describe("resources stack filter options", () => {
       expect(message).toContain("--no-stack");
       expect(message).toContain("cannot be used with");
       if (json) {
-        expect(result.stderr).toBe("");
+        expect(result.stderr).toContain("cannot be used with");
         expect(parseEnvelope(result.stdout)).toMatchObject({
           data: null,
           errors: [{ code: "USAGE" }],

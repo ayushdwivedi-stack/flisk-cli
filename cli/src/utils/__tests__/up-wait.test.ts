@@ -158,6 +158,23 @@ describe("unhealthy services' log tails", () => {
     ).toEqual([{ name: "py", lines: ["frame 4", "frame 5", "frame 6", "frame 7", "frame 8"] }]);
   });
 
+  it("drops a service's Tilt wait job, whose log is the wait script, and keeps the service", () => {
+    const script = line(
+      "api-healthy",
+      'Running cmd: sh -c "job=\\"$1\\"; max_polls=120; while ..."',
+    );
+    const own = line("api", "api: PAYMENTS_KEY is not set");
+    expect(unhealthyLogTails([script, own])).toEqual([
+      expect.objectContaining({ name: "api", lines: ["api: PAYMENTS_KEY is not set"] }),
+    ]);
+  });
+
+  it("keeps a resource whose name only ends in -healthy when no such service exists", () => {
+    expect(unhealthyLogTails([line("db-healthy", "waiting")])).toEqual([
+      expect.objectContaining({ name: "db-healthy", lines: ["waiting"] }),
+    ]);
+  });
+
   it("skips blank lines and lines with no service", () => {
     expect(
       unhealthyLogTails([line("py", "   "), { resource: null, text: "tilt says hi" }]),

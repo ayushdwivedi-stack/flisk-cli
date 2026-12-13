@@ -80,7 +80,7 @@ describe("doctor --all, sections, and summary", () => {
       },
       () => {
         executed.push("skip");
-        return { name: "Skip", didPass: true, isSkipped: true, message: "Skipped" };
+        return { name: "Skip", didPass: null, isSkipped: true, message: "Skipped" };
       },
       () => {
         executed.push("pass");
@@ -174,17 +174,17 @@ describe("doctor --all, sections, and summary", () => {
     expect(results).toHaveLength(5);
     expect(results[1]).toMatchObject({
       name: "Crash-looping containers",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
     });
     expect(results[2]).toMatchObject({
       name: "Container Resource Health",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
     });
     expect(results[3]).toMatchObject({
       name: "Docker Compose",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
     });
     expect(results[4]).toMatchObject({
@@ -198,8 +198,8 @@ describe("doctor --all, sections, and summary", () => {
       { name: "Docker", didPass: true, message: "OK" },
       { name: "WSL", didPass: false, isWarning: true, message: "Warning" },
       { name: "Env", didPass: false, message: "Missing .env" },
-      { name: "Bun", didPass: true, isSkipped: true, message: "Skipped" },
-      { name: "Smoke", didPass: true, isSkipped: true, message: "Skipped" },
+      { name: "Bun", didPass: null, isSkipped: true, message: "Skipped" },
+      { name: "Smoke", didPass: null, isSkipped: true, message: "Skipped" },
     ]);
 
     expect(summary).toBe("1 passed, 1 warned, 1 failed, 2 skipped");
@@ -222,7 +222,7 @@ describe("doctor --all, sections, and summary", () => {
         isSkipped: false,
         message: "Check failed with an internal error",
       },
-      { name: "SkippedCheck", didPass: true, isSkipped: true, message: "Skipped" },
+      { name: "SkippedCheck", didPass: null, isSkipped: true, message: "Skipped" },
     ]);
 
     expect(summary).toBe("1 passed, 1 failed, 1 skipped");
@@ -294,7 +294,7 @@ describe("doctor --all, sections, and summary", () => {
 
       expect(jsonCall).toBeDefined();
       const parsed = JSON.parse(String(jsonCall?.[0]));
-      expect(parsed.schemaVersion).toBe(1);
+      expect(parsed.schemaVersion).toBe(2);
       expect(parsed.data.checks.length).toBeGreaterThan(0);
       expect(typeof parsed.data.ready).toBe("boolean");
       expect(typeof parsed.data.inProject).toBe("boolean");

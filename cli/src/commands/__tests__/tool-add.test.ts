@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
+import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FRONTEND_FRAMEWORKS } from "../../frontend-frameworks/registry.js";
+import { fliskBin } from "../../test-support/index.js";
 import { DATABASE_FRAMEWORKS } from "../../types/index.js";
 import { FliskError, UnknownToolError } from "../../utils/errors.js";
 import {
@@ -176,6 +178,14 @@ describe("tool catalog", () => {
     for (const id of ["aws", "google-cloud", "gcp", "azure", "kubernetes"]) {
       expect(findTool(id)?.status).toBe("rejected");
     }
+  });
+
+  it("offers the file-only export targets instead of a cloud provider, including sevalla (#780)", () => {
+    const aws = findTool("aws");
+    if (aws?.status !== "rejected") throw new Error("aws should be rejected");
+    const instead = aws.instead;
+    expect(instead.some((line) => line.startsWith("flisk export render "))).toBe(true);
+    expect(instead.some((line) => line.startsWith("flisk export sevalla "))).toBe(true);
   });
 
   it("builds the flisk resource arguments with a default name, forwarding --stack only when given", () => {
@@ -574,4 +584,24 @@ it("scaffolds FastAPI as a local service when the project already runs local pro
     resources: [{ name: "web", stack: "app", type: "frontend" }],
   }));
   expect(run.mock.calls[0][0]).toEqual(expect.arrayContaining(["--local", "--language", "python"]));
+});
+
+it("does not print the internal `$ flisk resource` command in normal output", () => {
+  const lines = quiet();
+  add(["react"], {}, () => undefined);
+  expect(lines[0] ?? "").not.toMatch(/^\$ flisk resource/);
+});
+
+describe("bare group command stream and exit code convention (#542)", () => {
+  it.each([["distribute"], ["tool"], ["config"], ["repos"], ["agent"], ["tool", "add"]])(
+    "flisk %s writes usage to stderr, nothing to stdout, and exits 2",
+    (...args) => {
+      const result = spawnSync(process.execPath, [fliskBin, ...args], {
+        encoding: "utf-8",
+      });
+      expect(result.status).toBe(2);
+      expect(result.stdout).toBe("");
+      expect(result.stderr.length).toBeGreaterThan(0);
+    },
+  );
 });

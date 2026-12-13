@@ -99,6 +99,12 @@ export interface GenerateMasterConfigsOptions {
      * .tiltignore without the header belongs to the team and is never overwritten.
      */
     discardHandEdits?: boolean;
+    /**
+     * Overwrite git-tracked runtime asset files (under shared-platform-engineering/docker-templates)
+     * even when their contents differ from the engine copy. Off by default so regenerating in a clean
+     * starter clone does not silently dirty tracked scripts (#354).
+     */
+    forceRuntimeAssets?: boolean;
     /** Suppress progress lines on stdout, for callers that print machine output (`flisk up --json`). */
     quiet?: boolean;
     /** In-memory overrides for project configuration during generation. */
@@ -107,7 +113,34 @@ export interface GenerateMasterConfigsOptions {
 export declare function generateMasterConfigs(projectRoot: string, options?: GenerateMasterConfigsOptions): Promise<void>;
 export declare function isTestFile(filePath: string): boolean;
 export declare function findCliAssetRoot(): string | null;
-export declare function ensureProjectRuntimeAssets(projectRoot: string): string[];
+export type RuntimeAssetStatus = "new" | "updated" | "kept" | "unchanged";
+/** How one project runtime asset file compares against the engine copy (#354). */
+export interface RuntimeAssetChange {
+    file: string;
+    status: RuntimeAssetStatus;
+    lineDiff: number;
+}
+export interface ProjectRuntimeAssetsResult {
+    copiedDirs: string[];
+    changes: RuntimeAssetChange[];
+}
+/**
+ * Compares the project's runtime asset files (such as `shared-platform-engineering/docker-templates/*`)
+ * against the engine copy without writing anything (#354).
+ */
+export declare function planProjectRuntimeAssets(projectRoot: string, options?: {
+    force?: boolean;
+}): RuntimeAssetChange[];
+/**
+ * Syncs project runtime assets from the CLI package into the project root. Git-tracked files whose
+ * contents differ from the engine copy are preserved unless `force` is true (#354).
+ */
+export declare function syncProjectRuntimeAssets(projectRoot: string, options?: {
+    force?: boolean;
+}): ProjectRuntimeAssetsResult;
+export declare function ensureProjectRuntimeAssets(projectRoot: string, options?: {
+    force?: boolean;
+}): string[];
 /** Hash of the CLI version, the templates, and the extension files vendoring copies from `sourceRoot`. */
 export declare function engineSourceFingerprint(sourceRoot: string, templatesDir?: string): string;
 /**

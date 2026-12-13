@@ -41,10 +41,17 @@ function statesOf(snapshot, selected, failures) {
     }
     return services;
 }
+function healthyHeadline(services) {
+    const healthy = services.filter((service) => service.status === "ready").length;
+    if (healthy !== services.length) {
+        return `${healthy} of ${formatCount(services.length, "service")} are healthy.`;
+    }
+    return healthy === 1 ? "1 service is healthy." : `All ${healthy} services are healthy.`;
+}
 function outcome(state, snapshot, selected, failures, unhealthy, timeoutSeconds, unknown = []) {
     const services = statesOf(snapshot, selected, failures);
     const message = state === "ready"
-        ? `All ${formatCount(services.length, "service")} are healthy.`
+        ? healthyHeadline(services)
         : state === "failed"
             ? `${formatCount(failures.length, "service")} failed: ${failures.map((failure) => failure.name).join(", ")}`
             : state === "timeout"
@@ -97,10 +104,18 @@ export async function waitForServices(resources, requested, timeoutSeconds, deps
         last = await deps.snapshot();
         const failures = failuresOf(last, selected);
         const notReady = strictNotReady(selected, last.states);
+        // `up --only` leaves the other services stopped: they are not healthy, so they are not ready.
+        const stopped = selected
+            .map((resource) => resource.name)
+            .filter((name) => last.states[name]?.status === "stopped" &&
+            (requested.length > 0 || !deps.mayBeStopped?.has(name)));
         const unhealthy = [
-            ...new Set([...failures.map((failure) => failure.name), ...(notReady ?? [])]),
+            ...new Set([...failures.map((failure) => failure.name), ...(notReady ?? []), ...stopped]),
         ];
-        const ready = failures.length === 0 && notReady?.length === 0 && last.readiness?.ready !== false;
+        const ready = failures.length === 0 &&
+            notReady !== null &&
+            unhealthy.length === 0 &&
+            last.readiness?.ready !== false;
         if (ready)
             return outcome("ready", last, selected, failures, unhealthy, timeoutSeconds);
         if (failures.length > 0) {

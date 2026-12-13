@@ -18,16 +18,49 @@ describe("doctor report contract", () => {
     ];
     const report = createDoctorReport(checks, true);
     expect(report).toEqual({
-      schemaVersion: 1,
+      schemaVersion: 2,
       data: {
         ready: true,
         inProject: true,
-        checks: checks.map((check) => ({ durationMs: 0, ...check })),
+        checks: [
+          { durationMs: 0, name: "Docker", didPass: true, message: "Ready", status: "pass" },
+          {
+            durationMs: 0,
+            name: "WSL path",
+            didPass: true,
+            isWarning: true,
+            message: "Move from /mnt/c",
+            status: "warn",
+          },
+          {
+            durationMs: 0,
+            name: "Health",
+            didPass: null,
+            isSkipped: true,
+            message: "Not running",
+            status: "skipped",
+          },
+        ],
         warnings: ["Move from /mnt/c"],
       },
       errors: [],
     });
     expect(getDoctorExitCode(report)).toBe(0);
+  });
+
+  it("never reports didPass:true for skipped checks in JSON output", () => {
+    const report = createDoctorReport(
+      [
+        { name: "LegacySkip", didPass: true, isSkipped: true, message: "not tested" },
+        { name: "NullSkip", didPass: null, isSkipped: true, message: "not tested" },
+      ],
+      false,
+    );
+    for (const check of report.data.checks) {
+      expect(check.isSkipped).toBe(true);
+      expect(check.didPass).toBeNull();
+      expect(check.status).toBe("skipped");
+    }
   });
 
   it("returns 1 for blocking findings including strict-mode warnings", () => {
@@ -90,7 +123,7 @@ describe("doctor report contract", () => {
 
   it("omits dockerUsage when Docker could not report system df", () => {
     const report = createDoctorReport(
-      [{ name: "Docker Build Cache", didPass: true, isSkipped: true, message: "No daemon" }],
+      [{ name: "Docker Build Cache", didPass: null, isSkipped: true, message: "No daemon" }],
       true,
     );
     expect(report.data.dockerUsage).toBeUndefined();
@@ -273,7 +306,7 @@ describe("doctor report contract", () => {
         { name: "P1", didPass: true, message: "OK" },
         { name: "P2", didPass: true, message: "OK" },
         { name: "P3", didPass: true, message: "OK" },
-        { name: "S1", didPass: true, isSkipped: true, message: "Skipped" },
+        { name: "S1", didPass: null, isSkipped: true, message: "Skipped" },
         { name: "F1", didPass: false, message: "Failed 1" },
         { name: "F2", didPass: false, message: "Failed 2" },
       ];
@@ -290,8 +323,8 @@ describe("doctor report contract", () => {
       );
       expect(report.data.ready).toBe(false);
       expect(report.data.checks).toEqual([
-        { name: "F1", didPass: false, message: "Failed 1", durationMs: 0 },
-        { name: "F2", didPass: false, message: "Failed 2", durationMs: 0 },
+        { name: "F1", didPass: false, message: "Failed 1", durationMs: 0, status: "fail" },
+        { name: "F2", didPass: false, message: "Failed 2", durationMs: 0, status: "fail" },
       ]);
       expect(report.data.summary).toEqual({
         passed: 3,
@@ -303,7 +336,7 @@ describe("doctor report contract", () => {
     it("keeps all checks and omits summary when problemsOnly is omitted or false", () => {
       const checks = [
         { name: "P1", didPass: true, message: "OK" },
-        { name: "S1", didPass: true, isSkipped: true, message: "Skipped" },
+        { name: "S1", didPass: null, isSkipped: true, message: "Skipped" },
         { name: "F1", didPass: false, message: "Failed 1" },
       ];
       const report = createDoctorReport(checks, true);

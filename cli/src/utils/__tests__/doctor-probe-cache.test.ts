@@ -75,7 +75,7 @@ describe("checkDockerVersions with the shared server call", () => {
 
   it("skips when the server JSON has no Version field", async () => {
     const result = await checkDockerVersions(versionsExec('{"Os":"linux"}', "2.39.1"));
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain("skipped version check");
   });
@@ -109,7 +109,7 @@ describe("checkDockerOperatingSystem", () => {
   it("skips when the server JSON carries no Os field", async () => {
     const result = await checkDockerOperatingSystem(async () => '{"Version":"29.8.0"}');
     expect(result.isSkipped).toBe(true);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
   });
 
   it("skips when the version call fails", async () => {
@@ -262,7 +262,7 @@ describe("readDoctorProbe and writeDoctorProbe", () => {
   it("does not store skipped verdicts so the next run probes again", () => {
     writeDoctorProbe(env, "probe-a", "/project", {
       name: "Docker networks",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Could not test network creation",
     });

@@ -28,7 +28,7 @@ export function checkDiskSpace(
 ): CheckResult {
   const disk = evaluateDisk({ statfs, path, vmFreeGib, runtime });
   if (disk.level === "unknown") {
-    return { name: DISK_SPACE_CHECK, didPass: true, isSkipped: true, message: disk.message };
+    return { name: DISK_SPACE_CHECK, didPass: null, isSkipped: true, message: disk.message };
   }
   if (disk.level === "fail") {
     return { name: DISK_SPACE_CHECK, didPass: false, message: disk.message, fix: disk.fix };

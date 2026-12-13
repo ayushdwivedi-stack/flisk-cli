@@ -10,7 +10,7 @@ import { createEnvRedactor, OUTPUT_WITHHELD, secretValuesFromEnv } from "../secr
 import { prepareJobRun, recordJobExit } from "./jobs.js";
 import { pipeServiceStreams } from "./output.js";
 import { DEFAULT_REPROBE_INTERVAL_MS, DEFAULT_REPROBE_RETRIES, dependencyWaves, detachesServices, resolvePlanLateValues, } from "./plan.js";
-import { DEFAULT_READY_TIMEOUT_MS, isChildRunning, missingProgramNote, probeServiceReady, reprobeFailureReason, sleep, startFailureReason, waitForServiceReady, } from "./ready.js";
+import { DEFAULT_READY_TIMEOUT_MS, isChildRunning, missingProgramNote, notReadyReason, probeServiceReady, reprobeFailureReason, sleep, startFailureReason, waitForServiceReady, } from "./ready.js";
 import { isQuietAfterStartupError, isStartupErrorLine, STARTUP_ERROR_QUIET_MS, STARTUP_ERROR_REASON, } from "./startup-error.js";
 import { nativeControlDir, nativeLogPath, nativeRunStatePath, runServicesRecord, writeNativeRunState, } from "./state.js";
 import { restartSupervisedService, shellInvocation, stopProcessGroup, watchRestartRequests, } from "./supervision.js";
@@ -26,6 +26,11 @@ const MAX_RESTART_DELAY_MS = 5_000;
 /** How often startup checks for the next process after one exited before it was ready. */
 const STARTUP_RETRY_POLL_MS = 25;
 const QUICK_CRASH_MS = 10_000;
+/**
+ * The notice a wrapper such as `bun run` prints when the signal Flisk sent it ends its script (#113). During a stop that is
+ * the clean shutdown, not a failure, so the terminal line is dropped. The log keeps it, and a real crash never matches.
+ */
+const STOP_SIGNAL_NOTICE = /^error: script .* was terminated by signal SIG(TERM|INT|HUP)\b/;
 /**
  * Delay before the retry after `crashCount` consecutive quick crashes (#3820). Doubling starts small so a service waiting on
  * another one to become ready is not held back by a full second, but stops at 5s so repeated failures stay bounded.
@@ -135,6 +140,7 @@ export class NativeSupervisor {
                 }
                 return false;
             }
+            service.lastFailedStatus = undefined;
             const ready = await waitForServiceReady(service.plan, {
                 // Capture this process: a quick restart must not be mistaken for the one that survived the grace period.
                 isAlive: () => !this.stopping &&
@@ -145,6 +151,12 @@ export class NativeSupervisor {
                 timeoutMs: Math.max(1, deadline - Date.now()),
                 onStatus: (status) => {
                     service.readyStatus = status;
+                },
+                onFailedStatus: (status) => {
+                    if (service.child !== child || status === service.lastFailedStatus)
+                        return;
+                    service.lastFailedStatus = status;
+                    this.events.onNote?.(service.plan.name, `waiting for readiness: ${notReadyReason(service.plan, status)}`);
                 },
                 isFinished: () => service.isReady,
             });
@@ -229,7 +241,7 @@ export class NativeSupervisor {
                         ? STARTUP_ERROR_REASON
                         : !service.plan.job && !service.gaveUp && !isChildRunning(service.child) && exit
                             ? `${exit.signal ? `was stopped by ${exit.signal}` : `exited with code ${exit.code}`} before it was ready; see its output above`
-                            : startFailureReason(service.plan, service.gaveUp, service.lastExitCode, this.options.readyTimeoutMs)).replace("; see its output above", "");
+                            : startFailureReason(service.plan, service.gaveUp, service.lastExitCode, this.options.readyTimeoutMs, service.lastFailedStatus)).replace("; see its output above", "");
                     // Only a process that is still running with a failing probe is accepted; one that exited and waits for its restart blocks.
                     if (service.plan.healthCheckOptional &&
                         !service.plan.job &&
@@ -425,6 +437,8 @@ export class NativeSupervisor {
                 if (!service.sawStartupError && isStartupErrorLine(line)) {
                     service.sawStartupError = true;
                 }
+                if (this.stopping && STOP_SIGNAL_NOTICE.test(line))
+                    return;
                 this.events.onLine?.(name, line, stream);
             },
             onNote: this.events.onNote,
@@ -474,6 +488,12 @@ export class NativeSupervisor {
         // Exit code 127 is the shell's "command not found": say so as soon as it happens, so the first exit
         // already names the program to install instead of only the give-up note (#4678).
         const missing = service.lastExitCode === 127 ? missingProgramNote(service.plan) : "";
+        // 127 is deterministic: the same command fails the same way on every restart, so fail on the first attempt (#116).
+        if (service.lastExitCode === 127) {
+            service.gaveUp = true;
+            this.events.onNote?.(service.plan.name, `${how}${missing}; the command cannot run as written, so it is not restarted. Fix it, then run flisk up again.`);
+            return;
+        }
         if (service.quickCrashes >= MAX_QUICK_CRASHES) {
             service.gaveUp = true;
             this.events.onNote?.(service.plan.name, `${how}${missing}; it exited ${MAX_QUICK_CRASHES} times in a row, so it is not restarted. Fix it, then run flisk up again.`);

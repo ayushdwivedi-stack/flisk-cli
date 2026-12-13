@@ -385,12 +385,12 @@ describe("tool argument tables emit the argv the contract promises", () => {
       { stack: "shop", resources: ["api"], move: true },
       ["stack", "shop", "--move", "--resources=api", "--json"],
     ],
-    ["project_init", {}, ["project", "--yes"]],
-    ["project_init", { agentSkills: false }, ["project", "--no-agent-skills", "--yes"]],
+    ["project_init", {}, ["project", "--yes", "--json"]],
+    ["project_init", { agentSkills: false }, ["project", "--no-agent-skills", "--yes", "--json"]],
     [
       "project_init",
       { template: "saas", path: "apps/my saas" },
-      ["project", "saas", "--path=apps/my saas", "--yes"],
+      ["project", "saas", "--path=apps/my saas", "--yes", "--json"],
     ],
     ["project_eject", { confirm: true }, ["eject", "--yes", "--json"]],
     ["project_eject", { dryRun: true }, ["eject", "--dry-run", "--json"]],
@@ -407,7 +407,7 @@ describe("tool argument tables emit the argv the contract promises", () => {
     // Refusals reach the caller before any command runs, with the same text the
     // hand-written builders produced.
     ["status", { stack: "--strict" }, "stack must be a name"],
-    ["logs", { tail: "5" }, "tail must be a positive integer"],
+    ["logs", { tail: "5" }, "tail must be an integer from 1 to 10000"],
     ["logs", { since: 5 }, "since must be a duration"],
     ["logs", { source: "stderr" }, "source must be runtime or build"],
     ["resource_restart", {}, "resource is required"],

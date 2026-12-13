@@ -292,6 +292,8 @@ const EXEMPT: Record<string, string> = {
     "runs tilt down against the host's Tilt binary and stops any tilt up for the project; needs Tilt and a running stack",
   "export --dry-run":
     "spawns npx @flisk-sh/flisk-export over the network; export.test.ts checks that it is forwarded",
+  "export --json":
+    "spawns the pinned exporter; export.test.ts checks success and failure envelopes with a child-process double",
   "import --yes": "spawns npx flisk-import over the network",
   "import --dry-run":
     "spawns npx flisk-import over the network; import.test.ts checks that it is forwarded",
@@ -457,11 +459,16 @@ describe("flag contract: --json", () => {
     ({ command }) => {
       const result = runFlisk([...command, "--json"], { cwd: createTempDir() });
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain("Could not find project root");
       expect(result.stderr).not.toMatch(/^\{/m);
       const envelope = parseOneEnvelope(result.stdout);
       expect(envelope.data).toBeNull();
-      expect(envelope.errors).toHaveLength(1);
+      // Status includes running projects in its diagnostic when it can discover them.
+      expect(envelope.errors).toEqual([
+        expect.objectContaining({ code: "NOT_IN_PROJECT", message: expect.any(String) }),
+      ]);
+      const [{ message }] = envelope.errors as [{ message: string }];
+      expect(message).not.toBe("");
+      expect(result.stderr).toContain(message);
     },
   );
 });
@@ -515,7 +522,8 @@ describe("flag contract: --json for doctor", () => {
     });
     expect(result.stderr).not.toMatch(/^\{/m);
     const envelope = parseOneEnvelope(result.stdout);
-    expect(envelope.schemaVersion).toBe(1);
+    // schemaVersion 2: skipped checks report `didPass: null` (#214).
+    expect(envelope.schemaVersion).toBe(2);
     expect(Array.isArray(envelope.errors)).toBe(true);
   }, 60_000);
 });
@@ -726,7 +734,7 @@ describe("flag contract: --project on project-scoped commands", () => {
         .map(({ name, command }) => [name, command] as const),
     );
 
-    for (const name of ["logs", "restart", "status"]) {
+    for (const name of ["logs", "os", "restart", "status"]) {
       const option = commands
         .get(name)
         ?.options.find((candidate) => candidate.long === "--project");
@@ -746,7 +754,7 @@ describe("flag contract: unknown flag handling", () => {
     try {
       const res = runFlisk(["status", "--nonexistent-flag-test"], { cwd: dir });
       expect(res.status).toBe(2);
-      expect(res.stderr).toContain("error: unknown option");
+      expect(res.stderr).toContain("Unknown option");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

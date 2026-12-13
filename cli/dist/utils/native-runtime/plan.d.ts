@@ -101,10 +101,12 @@ export declare function resolvePlanLateValues(plan: NativeServicePlan, outputsRe
 /**
  * Services whose command starts a program that is not on PATH, including programs started by a package-manager
  * script one level into the service's own package.json (#4680). A relative path such as ./bin/api is checked in the
- * service directory. `script` is set when the program came from a `scripts.<name>` entry.
+ * service directory. `script` is set when the program came from a `scripts.<name>` entry; such a program may also
+ * come from node_modules/.bin, and `install` is set when the service's dependencies are not installed yet (#474).
  */
 export declare function findMissingPrograms(plans: readonly NativeServicePlan[], find?: (program: string) => string | null, exists?: (path: string) => boolean, readFile?: (path: string) => string): Array<{
     name: string;
     program: string;
     script?: string;
+    install?: string;
 }>;

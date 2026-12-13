@@ -116,7 +116,7 @@ export async function checkDatabaseNamesInUse(
   return uses.length === 0
     ? {
         name: "Database Names In Use",
-        didPass: true,
+        didPass: null,
         isSkipped: true,
         message: "No running stack uses a shared-Postgres database",
       }

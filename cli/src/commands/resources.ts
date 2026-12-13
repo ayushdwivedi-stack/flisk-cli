@@ -2,9 +2,15 @@
 // SPDX-License-Identifier: MIT
 import chalk from "chalk";
 import { Command, Option } from "commander";
-import { isResourceCreateType } from "../types/index.js";
+import {
+  DATABASE_RESOURCE_TYPE,
+  type DiscoveredResource,
+  INFERENCE_RESOURCE_TYPE,
+  isResourceCreateType,
+  RESOURCE_FILTER_TYPE_VALUES,
+} from "../types/index.js";
 import { attachNoPositionalHint } from "../utils/command-helpers.js";
-import { VALID_RESOURCE_TYPES } from "../utils/constants.js";
+import { BRING_YOUR_OWN_TYPE } from "../utils/constants.js";
 import { createDiscoveryContext } from "../utils/discovery-context.js";
 import { errorFactories, FliskError, requireProjectRoot, runCommand } from "../utils/errors.js";
 import {
@@ -14,14 +20,20 @@ import {
   showEmptyState,
   showStep,
 } from "../utils/formatting.js";
+import { INFRA_PRESETS, isInfraFramework, isPresetResourceType } from "../utils/infra-presets.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
 import { isNativeService } from "../utils/native-service.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { readProjectJson } from "../utils/project-reader.js";
 import { addProjectOption } from "../utils/project-resolution.js";
 import {
   relativeResourceFolder,
   relativeResourceManifest,
 } from "../utils/resource-relative-path.js";
+import {
+  formatFilterableResourceTypes,
+  formatResourceTypeAliases,
+} from "../utils/resource-type-list.js";
 import { applyServiceLocalOverrides } from "../utils/service-local-overrides.js";
 import { skippedServiceFiles, stackExists } from "../utils/services.js";
 import { includes } from "../utils/validation.js";
@@ -33,6 +45,27 @@ export interface ListResourcesOptions {
   noStack?: boolean;
   ports?: boolean;
   json?: boolean;
+  /** Set by `flisk agent list`: agent wording in the text view. The JSON envelope is unchanged. */
+  agentList?: boolean;
+}
+
+function matchesResourceType(resource: DiscoveredResource, filter: string): boolean {
+  const storedType = resource.config?.appType ?? resource.type;
+  if (storedType === filter) return true;
+  if (storedType !== BRING_YOUR_OWN_TYPE) return false;
+  if (filter === "byo") return true;
+
+  if (filter === INFERENCE_RESOURCE_TYPE) {
+    // The inference preset provides this URL even when its image, port, or health path is customized.
+    return Object.hasOwn(resource.config?.provides ?? {}, "OPENAI_BASE_URL");
+  }
+
+  if (filter === DATABASE_RESOURCE_TYPE || isPresetResourceType(filter)) {
+    const framework = resource.config?.framework;
+    return isInfraFramework(framework) && INFRA_PRESETS[framework].type === filter;
+  }
+
+  return false;
 }
 
 export async function runResourcesList(options: ListResourcesOptions): Promise<void> {
@@ -42,15 +75,23 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
       writeMachineError(errorFactories.notInProject());
     }
 
-    if (options.type !== undefined && !includes(VALID_RESOURCE_TYPES, options.type)) {
-      throw new FliskError(`Invalid resource type "${options.type}"`, [
-        options.type === "queue" || options.type === "inference"
-          ? `Resources created with --type ${options.type} are saved as bring-your-own resources: flisk resources --type bring-your-own`
-          : `Valid types: ${VALID_RESOURCE_TYPES.join(", ")}`,
-      ]);
+    if (options.type !== undefined && !includes(RESOURCE_FILTER_TYPE_VALUES, options.type)) {
+      throw Object.assign(
+        new FliskError(
+          `Invalid resource type "${options.type}"`,
+          [
+            `Valid types: ${formatFilterableResourceTypes()}`,
+            `Also accepted: ${formatResourceTypeAliases()}`,
+          ],
+          2,
+        ),
+        { code: "USAGE" as const },
+      );
     }
 
+    readProjectJson(projectRoot, { rejectInvalid: true });
     const discovery = createDiscoveryContext();
+    if (discovery.problems.length > 0) process.exitCode = 1;
     if (typeof options.stack === "string" && !stackExists(options.stack, discovery.resources)) {
       const error = errorFactories.stackNotFound(options.stack, discovery.stackNames);
       if (options.json) writeMachineError(error);
@@ -77,10 +118,9 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
       }
     }
 
-    if (options.type !== undefined) {
-      resources = resources.filter(
-        (resource) => (resource.config?.appType ?? resource.type) === options.type,
-      );
+    const filter = options.type;
+    if (filter !== undefined) {
+      resources = resources.filter((resource) => matchesResourceType(resource, filter));
     }
 
     if (options.json) {
@@ -91,6 +131,7 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
         port: resource.port ?? null,
         path: relativeResourceFolder(projectRoot, resource.configPath),
         manifest: relativeResourceManifest(projectRoot, resource.configPath),
+        ...(resource.config?.enabled === false ? { enabled: false, status: "disabled" } : {}),
       }));
       console.log(
         JSON.stringify(
@@ -103,6 +144,16 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
           }),
         ),
       );
+      return;
+    }
+
+    if (resources.length === 0 && options.agentList) {
+      const scope =
+        (stackName ? ` in stack "${stackName}"` : "") +
+        (withoutStackFilter && !stackName ? " without a stack" : "");
+      console.log(chalk.yellow(`No agents found${scope}.`));
+      console.log(chalk.gray("\nTo create an agent:"));
+      console.log(chalk.gray("  flisk resource <name> --type agent"));
       return;
     }
 
@@ -119,7 +170,9 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
       return;
     }
 
-    showStep(`Found ${formatCount(resources.length, "resource")}:\n`);
+    showStep(
+      `Found ${formatCount(resources.length, options.agentList ? "agent resource" : "resource")}:\n`,
+    );
 
     if (options.verbose || options.ports) {
       for (const resource of resources) {
@@ -134,7 +187,12 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
         if (options.verbose) {
           console.log(chalk.gray(`  Type: ${resource.type || "unknown"}`));
           if (resource.port) console.log(chalk.gray(`  Port: ${resource.port}`));
-          console.log(chalk.gray(`  Path: ${resource.configPath}`));
+          console.log(
+            chalk.gray(`  Path: ${relativeResourceFolder(projectRoot, resource.configPath)}`),
+          );
+          console.log(
+            chalk.gray(`  Manifest: ${relativeResourceManifest(projectRoot, resource.configPath)}`),
+          );
         } else if (options.ports && resource.port) {
           console.log(chalk.gray(`  Port: ${resource.port}`));
         }
@@ -146,10 +204,16 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
         const stackInfo = resource.stack
           ? chalk.gray(` [${resource.stack}]`)
           : chalk.yellow(" [no stack]");
-        console.log(`  ${resource.name}${stackInfo}`);
+        const disabledTag = resource.config?.enabled === false ? chalk.dim(" [disabled]") : "";
+        console.log(`  ${resource.name}${stackInfo}${disabledTag}`);
       }
 
-      showDetail("\nRun with --verbose for more details or --ports to see port assignments.", 0);
+      showDetail(
+        options.agentList
+          ? '\nRun with --verbose for more details or "flisk agent sessions <resource>" to list an agent\'s sessions.'
+          : "\nRun with --verbose for more details or --ports to see port assignments.",
+        0,
+      );
     }
 
     const withoutStackCount =
@@ -181,10 +245,13 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
 // typings, ^15), so it is cleared here to give `--no-stack` its own `noStack` key and let
 // `.conflicts("stack")` work. `resources-options.test.ts` pins this coupling: a Commander change
 // that breaks it fails the tests instead of silently dropping the conflict check.
-const noStackOption = new Option("--no-stack", "Show only resources without a stack").conflicts(
-  "stack",
-);
-noStackOption.negate = false;
+export function createNoStackOption(description: string): Option {
+  const option = new Option("--no-stack", description).conflicts("stack");
+  option.negate = false;
+  return option;
+}
+
+const noStackOption = createNoStackOption("Show only resources without a stack");
 
 export const resourcesCommand = addProjectOption(
   attachNoPositionalHint(new Command("resources")),
@@ -197,7 +264,10 @@ export const resourcesCommand = addProjectOption(
     false,
   )
   .option("-s, --stack <stack>", "Filter resources by stack name")
-  .option("-t, --type <type>", "Filter resources by type")
+  .option(
+    "-t, --type <type>",
+    `Filter resources by type: ${formatFilterableResourceTypes()}; ${formatResourceTypeAliases()}`,
+  )
   .addOption(noStackOption)
   .option(
     "--ports",

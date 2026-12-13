@@ -40,12 +40,13 @@ describe("MCP tools name their CLI equivalents (#4258)", () => {
 
   it("gives a JSON hint for `flisk network list` instead of a plain-text error", () => {
     const result = runFlisk(["network", "list", "--json"], { cwd: process.cwd() });
-    // Unknown-command JSON envelopes stay at exit 1 (#4533).
-    expect(result.status).toBe(1);
-    expect(result.stderr).toBe("");
+    // Parser usage errors exit 2 in both modes.
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("Unknown command");
     const envelope = parseEnvelope(result.stdout);
     expect((envelope.errors[0] as { suggestions?: string[] }).suggestions).toEqual([
       "Did you mean networks?",
+      "Run flisk --help to see available commands.",
     ]);
   });
 });

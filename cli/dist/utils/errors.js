@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import chalk from "chalk";
+import { byCodeUnit } from "./compare.js";
 import { DEFAULT_STACK_NAME, QUICKSTART_DOCS_URL } from "./constants.js";
 import { getContainerRuntimeStatus } from "./docker.js";
 import { FliskError, showError } from "./flisk-error.js";
@@ -23,9 +24,10 @@ export function logVerbose(message, err) {
 export function unknownResourceSuggestions(name, validNames = []) {
     const ranked = rankByDistance(name, validNames);
     const closest = suggestClosest(name, ranked);
+    const sorted = [...validNames].sort(byCodeUnit);
     return [
         ...(closest ? [`Did you mean "${closest}"?`] : []),
-        ranked.length > 0 ? `Resources: ${ranked.join(", ")}` : "This project has no resources yet",
+        sorted.length > 0 ? `Resources: ${sorted.join(", ")}` : "This project has no resources yet",
         "See the names with: flisk resources",
     ];
 }
@@ -173,7 +175,7 @@ export class InteractiveTerminalRequiredError extends FliskError {
 export class UnknownToolError extends FliskError {
     code = UNKNOWN_TOOL_CODE;
     constructor(message, suggestions) {
-        super(message, suggestions, 1);
+        super(message, suggestions, 2);
         this.name = "UnknownToolError";
     }
 }

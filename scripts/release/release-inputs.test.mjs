@@ -92,7 +92,7 @@ test("releaseFiltersYaml emits the release filter the workflow feeds to paths-fi
 // no inline copy of the list left in the workflow.
 test("release-binaries.yml builds its release filter from .github/release-inputs.txt", () => {
   const workflow = readFileSync(
-    new URL("../../.github/workflows-disabled/release-binaries.yml", import.meta.url),
+    new URL("../../.github/workflows/release-binaries.yml", import.meta.url),
     "utf8",
   );
   assert.match(

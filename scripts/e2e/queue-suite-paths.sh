@@ -14,29 +14,29 @@ set -euo pipefail
 out="${GITHUB_OUTPUT:-/dev/stdout}"
 say() { echo "relevant=$1" >>"$out"; echo "queue paths: relevant=$1 ($2)" >&2; }
 
-[ "$#" -gt 0 ] || { echo "usage: $0 <suite.json>..." >&2; exit 2; }
+[[ "$#" -gt 0 ]] || { echo "usage: $0 <suite.json>..." >&2; exit 2; }
 
 base="${BASE_SHA:-}"
-if [ -z "$base" ]; then say true "no base commit"; exit 0; fi
+if [[ -z "$base" ]]; then say true "no base commit"; exit 0; fi
 if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
   git fetch --quiet --no-tags --depth=1 origin "$base" 2>/dev/null || true
 fi
 if ! git cat-file -e "$base^{commit}" 2>/dev/null; then say true "base $base not readable"; exit 0; fi
 
 changed="$(git diff --name-only "$base" HEAD)"
-if [ -z "$changed" ]; then say false "no changed files"; exit 0; fi
+if [[ -z "$changed" ]]; then say false "no changed files"; exit 0; fi
 
 for file in "$@"; do
   patterns=()
   while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ -n "$line" ]]; then patterns+=("$line"); fi
   done < <(jq -r '.paths[]?' "$file")
-  if [ "${#patterns[@]}" -eq 0 ]; then say true "$file declares no paths"; exit 0; fi
+  if [[ "${#patterns[@]}" -eq 0 ]]; then say true "$file declares no paths"; exit 0; fi
   for pattern in "${patterns[@]}"; do
     glob="${pattern//\*\*/*}"
     while IFS= read -r path; do
       # shellcheck disable=SC2053
-      if [ -n "$path" ] && [[ "$path" == $glob ]]; then say true "$path matches $pattern in $file"; exit 0; fi
+      if [[ -n "$path" ]] && [[ "$path" == $glob ]]; then say true "$path matches $pattern in $file"; exit 0; fi
     done <<<"$changed"
   done
 done

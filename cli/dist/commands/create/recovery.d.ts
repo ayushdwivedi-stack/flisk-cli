@@ -15,6 +15,13 @@ export declare function commandFailureTail(output: string, maxLines?: number): s
 export declare function installFailureSuggestions(label: string, output: string, projectName: string, serviceDir: string): string[];
 /** The local services a project actually contains, read from the files the generators wrote. */
 export declare function generatedServices(projectDir: string, answers: CreateAnswers): GeneratedService[];
+/** Add generated flat JavaScript packages to the root manifest while keeping its grouped service glob. */
+export declare function registerLocalWorkspaces(projectDir: string, services: GeneratedService[]): void;
+/** When the project already needs Bun, install its Bun and npm packages together. */
+export declare function localInstallPlan(services: GeneratedService[]): Array<{
+    dir: string;
+    install: string;
+}>;
 /** The first port a starter's services declare, so the next steps can say where to look. */
 export declare function firstPort(projectDir: string): number | undefined;
 /** Where to look once it runs: the website's page, or the API's health check when there is no website. */

@@ -24,9 +24,9 @@ import {
   TILTIGNORE_FILE,
 } from "../utils/constants.js";
 import { FliskError } from "../utils/errors.js";
-import { ensureFliskOutIgnored } from "../utils/file-helpers.js";
+import { ensureFliskOutIgnored, isInsideGitWorkTree } from "../utils/file-helpers.js";
 import { assertFliskGeneratedPath } from "../utils/generated-paths.js";
-import { ensureGeneratedRootIgnored } from "../utils/gitignore-generated.js";
+import { ensureGeneratedRootIgnored, listTrackedFiles } from "../utils/gitignore-generated.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { getPackageVersion } from "../utils/paths.js";
 import { DEFAULT_ALWAYS_ENABLED_INFRA } from "../utils/project-config-defaults.js";
@@ -639,6 +639,12 @@ export interface GenerateMasterConfigsOptions {
    * .tiltignore without the header belongs to the team and is never overwritten.
    */
   discardHandEdits?: boolean;
+  /**
+   * Overwrite git-tracked runtime asset files (under shared-platform-engineering/docker-templates)
+   * even when their contents differ from the engine copy. Off by default so regenerating in a clean
+   * starter clone does not silently dirty tracked scripts (#354).
+   */
+  forceRuntimeAssets?: boolean;
   /** Suppress progress lines on stdout, for callers that print machine output (`flisk up --json`). */
   quiet?: boolean;
   /** In-memory overrides for project configuration during generation. */
@@ -771,11 +777,11 @@ export async function generateMasterConfigs(
       }
     }
 
-    const copiedAssets = ensureProjectRuntimeAssets(projectRoot);
+    const runtimeAssets = syncProjectRuntimeAssets(projectRoot, {
+      force: options.forceRuntimeAssets,
+    });
     if (!options.quiet) {
-      for (const asset of copiedAssets) {
-        console.log(`✓ Copied: ${asset} → project root`);
-      }
+      logRuntimeAssetChanges(runtimeAssets.changes);
     }
 
     const ignored = ensureGeneratedRootIgnored(projectRoot);
@@ -880,30 +886,193 @@ export function findCliAssetRoot(): string | null {
   return candidates.find(hasDockerTemplates) ?? null;
 }
 
-export function ensureProjectRuntimeAssets(projectRoot: string): string[] {
+function logRuntimeAssetChanges(changes: readonly RuntimeAssetChange[]): void {
+  for (const parts of PROJECT_RUNTIME_ASSET_DIRS) {
+    const dirRel = parts.join("/");
+    const dirPrefix = `${dirRel}/`;
+    const dirChanges = changes.filter((change) => change.file.startsWith(dirPrefix));
+    if (dirChanges.length === 0) continue;
+    if (dirChanges.every((change) => change.status === "new")) {
+      console.log(`✓ Copied: ${dirRel} → project root`);
+      continue;
+    }
+    for (const change of dirChanges) {
+      if (change.status === "new") {
+        console.log(`✓ Created: ${change.file}`);
+      } else if (change.status === "updated") {
+        console.log(`✓ Updated: ${change.file}`);
+      } else if (change.status === "kept") {
+        console.log(`  kept ${change.file} (differs from the engine copy; use --force to update)`);
+      }
+    }
+  }
+}
+
+export type RuntimeAssetStatus = "new" | "updated" | "kept" | "unchanged";
+
+/** How one project runtime asset file compares against the engine copy (#354). */
+export interface RuntimeAssetChange {
+  file: string;
+  status: RuntimeAssetStatus;
+  lineDiff: number;
+}
+
+export interface ProjectRuntimeAssetsResult {
+  copiedDirs: string[];
+  changes: RuntimeAssetChange[];
+}
+
+function listRelativeFiles(dir: string, prefix = ""): string[] {
+  const out: string[] = [];
+  const entries = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const entryPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...listRelativeFiles(entryPath, rel));
+    } else if (entry.isFile()) {
+      out.push(rel);
+    }
+  }
+  return out;
+}
+
+function normalizeShellScriptBytes(content: Buffer, relPath: string): Buffer {
+  if (!relPath.endsWith(".sh")) return content;
+  const text = content.toString("utf-8");
+  if (!text.includes("\r")) return content;
+  return Buffer.from(text.replace(/\r\n/g, "\n"), "utf-8");
+}
+
+function inspectProjectRuntimeAssets(
+  projectRoot: string,
+  sourceRoot: string,
+  options: { force?: boolean } = {},
+): { changes: RuntimeAssetChange[]; tracked: Set<string> | null } {
+  const assetDirs = PROJECT_RUNTIME_ASSET_DIRS.map((parts) => parts.join("/"));
+  const tracked = isInsideGitWorkTree(projectRoot)
+    ? listTrackedFiles(projectRoot, assetDirs)
+    : new Set<string>();
+  const changes: RuntimeAssetChange[] = [];
+
+  for (const parts of PROJECT_RUNTIME_ASSET_DIRS) {
+    const dirRel = parts.join("/");
+    const source = path.join(resolveSharedPlatformDir(sourceRoot), ...parts.slice(1));
+    if (!fs.existsSync(source)) continue;
+    const targetDir = path.join(projectRoot, ...parts);
+
+    for (const relFile of listRelativeFiles(source)) {
+      const file = `${dirRel}/${relFile}`;
+      const expected = normalizeShellScriptBytes(
+        fs.readFileSync(path.join(source, relFile)),
+        relFile,
+      );
+      const targetFile = path.join(targetDir, relFile);
+      if (!fs.existsSync(targetFile)) {
+        changes.push({ file, status: "new", lineDiff: 0 });
+        continue;
+      }
+      const current = fs.readFileSync(targetFile);
+      if (current.equals(expected)) {
+        changes.push({ file, status: "unchanged", lineDiff: 0 });
+        continue;
+      }
+      const lineDiff =
+        expected.toString("utf-8").split("\n").length -
+        current.toString("utf-8").split("\n").length;
+      const isTracked = tracked === null || tracked.has(file);
+      changes.push({
+        file,
+        status: isTracked && !options.force ? "kept" : "updated",
+        lineDiff,
+      });
+    }
+  }
+
+  return { changes, tracked };
+}
+
+/**
+ * Compares the project's runtime asset files (such as `shared-platform-engineering/docker-templates/*`)
+ * against the engine copy without writing anything (#354).
+ */
+export function planProjectRuntimeAssets(
+  projectRoot: string,
+  options: { force?: boolean } = {},
+): RuntimeAssetChange[] {
   const sourceRoot = findCliAssetRoot();
-  const copied: string[] = [];
+  if (!sourceRoot) return [];
+  return inspectProjectRuntimeAssets(projectRoot, sourceRoot, options).changes;
+}
+
+/**
+ * Syncs project runtime assets from the CLI package into the project root. Git-tracked files whose
+ * contents differ from the engine copy are preserved unless `force` is true (#354).
+ */
+export function syncProjectRuntimeAssets(
+  projectRoot: string,
+  options: { force?: boolean } = {},
+): ProjectRuntimeAssetsResult {
+  const sourceRoot = findCliAssetRoot();
+  const copiedDirs: string[] = [];
 
   if (!sourceRoot) {
     console.warn(
       "⚠️  Flisk runtime assets not found - generated Dockerfiles may fail. " +
         "Reinstall or upgrade Flisk, then re-run `flisk project`.",
     );
-    return copied;
+    return { copiedDirs, changes: [] };
   }
 
+  const { changes, tracked } = inspectProjectRuntimeAssets(projectRoot, sourceRoot, options);
+
   for (const parts of PROJECT_RUNTIME_ASSET_DIRS) {
+    const dirRel = parts.join("/");
+    const dirPrefix = `${dirRel}/`;
     const source = path.join(resolveSharedPlatformDir(sourceRoot), ...parts.slice(1));
     const target = assertFliskGeneratedPath(projectRoot, path.join(...parts));
     if (!fs.existsSync(source)) {
       continue;
     }
 
-    replaceDirectoryAtomicSync(target, (stageDir) => {
-      fs.cpSync(source, stageDir, { recursive: true });
-      normalizeCopiedShellScripts(stageDir);
-    });
-    copied.push(parts.join("/"));
+    const dirChanges = changes.filter((change) => change.file.startsWith(dirPrefix));
+    const writesNeeded = dirChanges.some(
+      (change) => change.status === "new" || change.status === "updated",
+    );
+
+    if (writesNeeded) {
+      const keptRelPaths = new Set(
+        dirChanges
+          .filter((change) => change.status === "kept")
+          .map((change) => change.file.slice(dirPrefix.length)),
+      );
+      const sourceRelPaths = new Set(
+        dirChanges.map((change) => change.file.slice(dirPrefix.length)),
+      );
+      const extraTrackedRelPaths =
+        tracked === null
+          ? []
+          : [...tracked]
+              .filter((entry) => entry.startsWith(dirPrefix))
+              .map((entry) => entry.slice(dirPrefix.length))
+              .filter((rel) => !sourceRelPaths.has(rel));
+      const preserveRelPaths = [...keptRelPaths, ...extraTrackedRelPaths];
+
+      replaceDirectoryAtomicSync(target, (stageDir) => {
+        fs.cpSync(source, stageDir, { recursive: true });
+        normalizeCopiedShellScripts(stageDir);
+        for (const rel of preserveRelPaths) {
+          const existingFile = path.join(target, rel);
+          if (!fs.existsSync(existingFile)) continue;
+          const stagedFile = path.join(stageDir, rel);
+          fs.mkdirSync(path.dirname(stagedFile), { recursive: true });
+          fs.copyFileSync(existingFile, stagedFile);
+        }
+      });
+    }
+    copiedDirs.push(dirRel);
   }
 
   for (const file of REQUIRED_DOCKER_TEMPLATE_FILES) {
@@ -918,7 +1087,14 @@ export function ensureProjectRuntimeAssets(projectRoot: string): string[] {
     }
   }
 
-  return copied;
+  return { copiedDirs, changes };
+}
+
+export function ensureProjectRuntimeAssets(
+  projectRoot: string,
+  options: { force?: boolean } = {},
+): string[] {
+  return syncProjectRuntimeAssets(projectRoot, options).copiedDirs;
 }
 
 function defaultTemplatesDir(): string {

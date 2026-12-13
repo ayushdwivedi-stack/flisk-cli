@@ -73,5 +73,7 @@ export declare const INFERENCE_RESOURCE_TYPE = "inference";
  * `resource_create` tool builds its type enum from this list.
  */
 export declare const RESOURCE_CREATE_TYPE_VALUES: readonly ["backend", "frontend", "worker", "mcp", "agent", "bring-your-own", "inference", "database", "queue", "storage", "mail", "payment"];
+/** Filter by stored manifest type, creation preset, or the legacy BYO alias. */
+export declare const RESOURCE_FILTER_TYPE_VALUES: string[];
 /** True when `flisk resource --type <type>` accepts the value, including the `sdk` and `byo` aliases. */
 export declare function isResourceCreateType(type: string): boolean;

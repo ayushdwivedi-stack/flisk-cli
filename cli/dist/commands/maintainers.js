@@ -110,6 +110,7 @@ export const maintainersCommand = new Command("maintainers")
     .addCommand(new Command("check")
     .description("Check MAINTAINERS.md lists 3 maintainers from 2 companies (a gate, not a claim of eligibility)")
     .argument("[file]", "maintainers file", "MAINTAINERS.md")
+    .addHelpText("after", "\nExamples:\n  flisk maintainers check\n  flisk maintainers check docs/project/MAINTAINERS.md")
     .action((file) => {
     const { exitCode, output } = runMaintainersCheck(file);
     (exitCode === 0 ? console.log : console.error)(output);

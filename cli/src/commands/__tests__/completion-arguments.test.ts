@@ -82,7 +82,7 @@ describe("flisk completion shell selection", () => {
       expect(error).toHaveBeenCalledWith(expect.stringContaining("bash"));
       expect(error).toHaveBeenCalledWith(expect.stringContaining("zsh"));
       expect(log).not.toHaveBeenCalled();
-      expectExit(1);
+      expectExit(2);
     } finally {
       error.mockRestore();
       log.mockRestore();
@@ -109,7 +109,7 @@ describe("flisk completion shell selection", () => {
 
       expect(error).toHaveBeenCalledWith(expect.stringContaining(`argument "${argument}"`));
       expect(error).toHaveBeenCalledWith(expect.stringContaining(`--shell "${option}"`));
-      expectExit(1);
+      expectExit(2);
     } finally {
       error.mockRestore();
     }
@@ -139,7 +139,7 @@ describe("flisk completion shell selection", () => {
         expect.stringContaining("Supported shells: bash, zsh, fish, powershell"),
       );
       expect(log).not.toHaveBeenCalled();
-      expectExit(1);
+      expectExit(2);
     } finally {
       error.mockRestore();
       log.mockRestore();

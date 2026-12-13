@@ -381,13 +381,11 @@ describe("native supervisor lifecycle", () => {
         exitCode: 127,
       },
     ]);
-    // The first exit already names the program to install, not only the give-up note.
+    // The first exit names the program to install, and the service is not restarted: the command cannot run as written.
     expect(notes[1]).toBe(
-      "exited with code 127: shop-api runs definitely-missing-flisk-program, which is not installed; restarting in 0.01s",
+      "exited with code 127: shop-api runs definitely-missing-flisk-program, which is not installed; the command cannot run as written, so it is not restarted. Fix it, then run flisk up again.",
     );
-    expect(notes.at(-1)).toMatch(
-      /exited with code 127: shop-api runs definitely-missing-flisk-program, which is not installed; it exited 8 times in a row/,
-    );
+    expect(notes.filter((note) => note.includes("restarting in"))).toHaveLength(0);
   });
 
   it("does not report a no-port worker ready when its process exits at once (#3950)", async () => {
@@ -536,6 +534,27 @@ describe("native supervisor lifecycle", () => {
     // They ignore SIGTERM, so the full 1 s grace period must pass before SIGKILL (small allowance for timer jitter).
     expect(elapsed).toBeGreaterThanOrEqual(900);
     await native.waitFor(() => pids.every((pid) => !native.isProcessAlive(pid)));
+  });
+
+  it("does not print the wrapper's SIGTERM error for a clean flisk down, and keeps it in the log (#113)", async () => {
+    const root = native.createTempDir();
+    // Like `bun run`: on SIGTERM the wrapper reports the signal as an error, then exits 0.
+    const wrapper = `trap 'echo "error: script dev was terminated by signal SIGTERM (Polite quit request)" >&2; echo bye >&2; exit 0' TERM; while true; do sleep 0.1; done`;
+    const plan = native.planNativeRun([native.nativeService(root, "api", { command: wrapper })]);
+    const lines: string[] = [];
+    const supervisor = new native.NativeSupervisor(root, plan.services, {
+      onLine: (_name, line) => lines.push(line),
+    });
+    native.supervisors.push(supervisor);
+    expect(await supervisor.start()).toEqual([]);
+
+    await supervisor.stop();
+    await native.waitFor(() => lines.includes("bye"));
+    expect(lines.filter((line) => line.startsWith("error:"))).toEqual([]);
+    const logged = native.readNativeLogLines(root, ["api"], { tail: 50 }).map((line) => line.text);
+    expect(logged).toContain(
+      "error: script dev was terminated by signal SIGTERM (Polite quit request)",
+    );
   });
 
   it("still stops dependents before what they depend on", async () => {

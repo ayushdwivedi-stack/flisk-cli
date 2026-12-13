@@ -132,7 +132,7 @@ describe("checkDockerBuildCache", () => {
     };
     const result = await checkDockerBuildCache(runner, true, { live: true });
     expect(result.name).toBe(DOCKER_BUILD_CACHE_CHECK);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBeNull();
     expect(result.isSkipped).toBe(true);
     expect(result.message).toContain("Could not read Docker build cache");
   });

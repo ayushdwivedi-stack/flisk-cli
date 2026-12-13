@@ -5,7 +5,7 @@
 // verify line first, then the merged pull requests since the previous tag, grouped by conventional-commit
 // type (gh api repos/<repo>/releases/generate-notes). Called by release-binaries.yml; prints the body on
 // stdout. Never fails a release: every problem ends as a stderr warning and the checksum paragraph alone.
-//   VERSION=1.4.30 GITHUB_REPOSITORY=flisk-sh/flisk GH_TOKEN=$(gh auth token) node scripts/release-notes.mjs
+//   VERSION=1.4.30 GITHUB_REPOSITORY=flisk-sh/flisk-cli GH_TOKEN=$(gh auth token) node scripts/release-notes.mjs
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -129,7 +129,7 @@ export function releaseBody({ version, repo, previous, generatedBody }) {
 // Fetches the tag list and the generated notes, then writes the release body to `out`. Never throws.
 export async function run({
 	version,
-	repo = "flisk-sh/flisk",
+	repo = "flisk-sh/flisk-cli",
 	token,
 	fetchImpl = fetch,
 	log = console.error,
@@ -178,7 +178,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 			process.env.VERSION ??
 			process.env.RELEASE_VERSION ??
 			JSON.parse(readFileSync("package.json", "utf8")).version,
-		repo: process.env.GITHUB_REPOSITORY ?? "flisk-sh/flisk",
+		repo: process.env.GITHUB_REPOSITORY ?? "flisk-sh/flisk-cli",
 		token: process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN,
 	});
 }

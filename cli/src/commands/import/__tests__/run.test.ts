@@ -11,15 +11,20 @@ vi.mock("node:child_process", async (importOriginal) => ({
   spawn: mocks.spawn,
 }));
 
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  BUILD_CONTEXT_COMPOSE,
+  BUILD_CONTEXT_SERVICE_MANIFESTS,
+  buildContextPlan,
   captureExit,
   createTempDir,
   fakeSpawn,
   RANGED_COMPOSE,
   RANGED_SERVICE_MANIFESTS,
   rangedPlan,
+  writeBuildContextServiceManifests,
   writeRangedServiceManifests,
 } from "../../../test-support/index.js";
 import {
@@ -31,6 +36,16 @@ import {
   runImport,
   runImportCaptured,
 } from "../run.js";
+
+/**
+ * POSIX permission bits are not exposed on Windows, so mode assertions only run on POSIX. The
+ * behaviour they cover (create with 0600, tighten to 0600) is still exercised by the return
+ * values and file contents on every platform.
+ */
+const expectMode0600 = (path: string) => {
+  if (process.platform === "win32") return;
+  expect((fs.statSync(path).mode & 0o777).toString(8)).toBe("600");
+};
 
 const IMPORTER_OUTPUT = [
   "Plan for ./legacy (stack legacy):",
@@ -234,14 +249,15 @@ describe("executeImport --json envelope", () => {
   const RANGED_PLAN = rangedPlan("trimmed");
 
   /**
-   * Runs `fn` with the importer's RANGED_PLAN as faked stdout and stdout/stderr captured, in
-   * `tmp`; `fn` receives a reader for what the run wrote to stdout.
+   * Runs `fn` with `plan` as the importer's faked stdout and stdout/stderr captured, in `tmp`;
+   * `fn` receives a reader for what the run wrote to stdout.
    */
-  const withRangedPlan = async (
+  const withFakePlan = async (
     tmp: string,
+    plan: string,
     fn: (stdout: () => string) => Promise<void>,
   ): Promise<void> => {
-    const { spawnFn } = fakeSpawn({ code: 0, stdout: RANGED_PLAN });
+    const { spawnFn } = fakeSpawn({ code: 0, stdout: plan });
     mocks.spawn.mockImplementation(spawnFn);
     const write = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -256,6 +272,43 @@ describe("executeImport --json envelope", () => {
       mocks.spawn.mockReset();
     }
   };
+
+  /** Runs `fn` with the importer's RANGED_PLAN as faked stdout and stdout/stderr captured. */
+  const withRangedPlan = async (
+    tmp: string,
+    fn: (stdout: () => string) => Promise<void>,
+  ): Promise<void> => withFakePlan(tmp, RANGED_PLAN, fn);
+
+  /**
+   * A spawn double that writes `.env` like the importer does — `writeFileSync` with no mode,
+   * which keeps an existing file's mode and creates a new file at 0644 — then closes with `code`.
+   * `atSpawn` records whether `.env` existed and its mode when the child started, so the test can
+   * tell whether the file was secured before the importer opened it.
+   */
+  const spawnWritingEnv = (tmp: string, code: number) => {
+    const atSpawn = { existed: false, mode: "" };
+    const spawnFn = ((_command: string, _args: string[], _options: unknown) => {
+      const envPath = path.join(tmp, ".env");
+      atSpawn.existed = fs.existsSync(envPath);
+      atSpawn.mode = atSpawn.existed ? (fs.statSync(envPath).mode & 0o777).toString(8) : "";
+      fs.writeFileSync(envPath, "SECRET_KEY=abc123\n");
+      const stdout = new EventEmitter();
+      const stderr = new EventEmitter();
+      const child = Object.assign(new EventEmitter(), { stdout, stderr });
+      queueMicrotask(() => {
+        stdout.emit("data", Buffer.from(RANGED_PLAN));
+        child.emit("close", code);
+      });
+      return child;
+    }) as never;
+    return { spawnFn, atSpawn };
+  };
+
+  /** Runs `fn` with the importer's build-context plan as faked stdout. */
+  const withBuildContextPlan = async (
+    tmp: string,
+    fn: (stdout: () => string) => Promise<void>,
+  ): Promise<void> => withFakePlan(tmp, buildContextPlan(), fn);
 
   it("names port ranges in coverage and removes the rewritten extraPorts entry (#156)", async () => {
     const tmp = createTempDir();
@@ -310,6 +363,149 @@ describe("executeImport --json envelope", () => {
         ) as Record<string, unknown>;
         expect(after).toEqual(manifest);
       }
+    });
+  });
+
+  it("names missing build contexts in coverage and strips the dangling build fields (#184)", async () => {
+    const tmp = createTempDir();
+    fs.writeFileSync(path.join(tmp, "docker-compose.yml"), BUILD_CONTEXT_COMPOSE);
+    writeBuildContextServiceManifests(tmp);
+    // `api/` is there but holds no Dockerfile; `sub/` holds one; `nodir/` is absent.
+    fs.mkdirSync(path.join(tmp, "api"));
+    fs.mkdirSync(path.join(tmp, "sub"));
+    fs.writeFileSync(path.join(tmp, "sub", "Dockerfile"), "FROM nginx\n");
+    await withBuildContextPlan(tmp, async (stdout) => {
+      await executeImport(["."], { json: true });
+      const envelope = JSON.parse(stdout()) as {
+        data: { coverage?: { dropped: { label: string; anchor: string }[] } };
+      };
+      expect(envelope.data.coverage?.dropped).toEqual([
+        {
+          label: 'web: build context "nodir" does not exist; build is not imported',
+          anchor: "cov-build-context",
+        },
+        {
+          label:
+            'api: Dockerfile "Dockerfile" not found in build context "api"; Dockerfile is not imported',
+          anchor: "cov-build-context",
+        },
+      ]);
+      const readManifest = (service: string) =>
+        JSON.parse(
+          fs.readFileSync(path.join(tmp, "services", "g-svc", service, "service.json"), "utf-8"),
+        ) as Record<string, unknown>;
+      expect(readManifest("web")).toEqual({ appType: "bring-your-own", port: 8000 });
+      expect(readManifest("api")).toEqual({
+        appType: "bring-your-own",
+        port: 8001,
+        buildContext: "../../../api",
+      });
+      expect(readManifest("good")).toEqual(BUILD_CONTEXT_SERVICE_MANIFESTS.good);
+    });
+  });
+
+  it("does not repair files on a --json dry run (#184)", async () => {
+    const tmp = createTempDir();
+    fs.writeFileSync(path.join(tmp, "docker-compose.yml"), BUILD_CONTEXT_COMPOSE);
+    writeBuildContextServiceManifests(tmp);
+    await withBuildContextPlan(tmp, async () => {
+      await executeImport(["."], { json: true, dryRun: true });
+      for (const [service, manifest] of Object.entries(BUILD_CONTEXT_SERVICE_MANIFESTS)) {
+        const after = JSON.parse(
+          fs.readFileSync(path.join(tmp, "services", "g-svc", service, "service.json"), "utf-8"),
+        ) as Record<string, unknown>;
+        expect(after).toEqual(manifest);
+      }
+    });
+  });
+
+  it("tightens a 0644 .env the importer wrote to 0600 after a successful --json import (#120)", async () => {
+    const tmp = createTempDir();
+    fs.writeFileSync(path.join(tmp, "docker-compose.yml"), RANGED_COMPOSE);
+    writeRangedServiceManifests(tmp);
+    fs.writeFileSync(path.join(tmp, ".env"), "SECRET_KEY=abc123\n", { mode: 0o644 });
+    await withRangedPlan(tmp, async () => {
+      await executeImport(["."], { json: true });
+      expectMode0600(path.join(tmp, ".env"));
+      expect(fs.readFileSync(path.join(tmp, ".env"), "utf-8")).toBe("SECRET_KEY=abc123\n");
+    });
+  });
+
+  it("leaves the .env mode alone on a --json dry run (#120)", async () => {
+    const tmp = createTempDir();
+    fs.writeFileSync(path.join(tmp, "docker-compose.yml"), RANGED_COMPOSE);
+    writeRangedServiceManifests(tmp);
+    fs.writeFileSync(path.join(tmp, ".env"), "SECRET_KEY=abc123\n", { mode: 0o644 });
+    const before = (fs.statSync(path.join(tmp, ".env")).mode & 0o777).toString(8);
+    expect(before).not.toBe("600");
+    await withRangedPlan(tmp, async () => {
+      await executeImport(["."], { json: true, dryRun: true });
+      expect((fs.statSync(path.join(tmp, ".env")).mode & 0o777).toString(8)).toBe(before);
+    });
+  });
+
+  it("secures the .env at 0600 before the importer opens it (#120)", async () => {
+    const tmp = createTempDir();
+    fs.writeFileSync(path.join(tmp, "docker-compose.yml"), RANGED_COMPOSE);
+    writeRangedServiceManifests(tmp);
+    const { spawnFn, atSpawn } = spawnWritingEnv(tmp, 0);
+    mocks.spawn.mockImplementation(spawnFn);
+    const write = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cwd = process.cwd();
+    process.chdir(tmp);
+    try {
+      await executeImport(["."], { json: true });
+      expect(atSpawn.existed).toBe(true);
+      if (process.platform !== "win32") expect(atSpawn.mode).toBe("600");
+      expectMode0600(path.join(tmp, ".env"));
+      expect(fs.readFileSync(path.join(tmp, ".env"), "utf-8")).toBe("SECRET_KEY=abc123\n");
+    } finally {
+      write.mockRestore();
+      err.mockRestore();
+      process.chdir(cwd);
+      mocks.spawn.mockReset();
+    }
+  });
+
+  it("keeps the .env at 0600 when the import fails after writing it (#120)", async () => {
+    const tmp = createTempDir();
+    fs.writeFileSync(path.join(tmp, "docker-compose.yml"), RANGED_COMPOSE);
+    const { spawnFn } = spawnWritingEnv(tmp, 1);
+    mocks.spawn.mockImplementation(spawnFn);
+    const write = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cwd = process.cwd();
+    process.chdir(tmp);
+    try {
+      expect(await runImport(["."], spawnFn, () => "1.4.10")).toBe(1);
+      expectMode0600(path.join(tmp, ".env"));
+      expect(fs.readFileSync(path.join(tmp, ".env"), "utf-8")).toBe("SECRET_KEY=abc123\n");
+    } finally {
+      write.mockRestore();
+      err.mockRestore();
+      process.chdir(cwd);
+      mocks.spawn.mockReset();
+    }
+  });
+
+  it("removes a pre-secured .env when the importer writes nothing to it (#120)", async () => {
+    const tmp = createTempDir();
+    fs.writeFileSync(path.join(tmp, "docker-compose.yml"), RANGED_COMPOSE);
+    writeRangedServiceManifests(tmp);
+    await withRangedPlan(tmp, async () => {
+      await executeImport(["."], { json: true });
+      expect(fs.existsSync(path.join(tmp, ".env"))).toBe(false);
+    });
+  });
+
+  it("creates no .env on a --json dry run (#120)", async () => {
+    const tmp = createTempDir();
+    fs.writeFileSync(path.join(tmp, "docker-compose.yml"), RANGED_COMPOSE);
+    writeRangedServiceManifests(tmp);
+    await withRangedPlan(tmp, async () => {
+      await executeImport(["."], { json: true, dryRun: true });
+      expect(fs.existsSync(path.join(tmp, ".env"))).toBe(false);
     });
   });
 
@@ -522,9 +718,12 @@ describe("executeImport path errors on a terminal", () => {
       await executeImport([missing], { dryRun: true });
       expect(process.exitCode).toBe(1);
       expect(calls).toHaveLength(0);
-      expect(err).toHaveBeenCalledWith(
-        `Error: ${missing} does not exist\n` +
-          "  -> Run `flisk import` in the directory that holds docker-compose.yml (or compose.yaml)",
+      // Rendered through the shared FliskError format (#716).
+      const output = err.mock.calls.map((args) => args.join(" ")).join("\n");
+      expect(output).toContain(`❌ ${missing} does not exist`);
+      expect(output).toContain("💡 Suggestions:");
+      expect(output).toContain(
+        "→ Run `flisk import` in the directory that holds docker-compose.yml (or compose.yaml)",
       );
     } finally {
       err.mockRestore();
@@ -568,10 +767,9 @@ describe("executeImport path errors on a terminal", () => {
       await executeImport([file, "--dry-run"], {});
       expect(process.exitCode).toBe(1);
       expect(calls).toHaveLength(0);
-      expect(err).toHaveBeenCalledWith(
-        `Error: ${file} is a file, not a directory\n` +
-          `  -> Pass the directory that holds it: flisk import ${dir}`,
-      );
+      const output = err.mock.calls.map((args) => args.join(" ")).join("\n");
+      expect(output).toContain(`❌ ${file} is a file, not a directory`);
+      expect(output).toContain(`→ Pass the directory that holds it: flisk import ${dir}`);
     } finally {
       err.mockRestore();
       mocks.spawn.mockReset();

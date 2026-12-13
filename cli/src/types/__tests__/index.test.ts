@@ -31,14 +31,14 @@ describe("types/index.js barrel", () => {
     }
   });
 
-  it("keeps the full 97-symbol export surface across the modules", () => {
+  it("keeps the full 98-symbol export surface across the modules", () => {
     const declarations = DOMAIN_MODULES.flatMap(
       (module) =>
         readFileSync(join(TYPES_DIR, module), "utf8").match(
           /^export (?:interface|type|const|function) \w+/gm,
         ) ?? [],
     );
-    expect(declarations).toHaveLength(97);
+    expect(declarations).toHaveLength(98);
   });
 
   it("keeps every module, index.ts included, under 400 lines", () => {

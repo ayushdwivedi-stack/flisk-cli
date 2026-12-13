@@ -6,9 +6,22 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { DATABASE_RESOURCE_TYPE } from "../../types/infra.js";
+import { isInfraFramework } from "../infra-presets.js";
 import { CHANNELS } from "./channels.js";
 export function isMcpResource(resource) {
     return resource.config?.appType === "mcp";
+}
+/**
+ * True for infrastructure: the `database` resource type (the shared Postgres or `--framework mysql`) and
+ * bring-your-own resources with an infra framework such as mysql. These are servers the project depends on,
+ * not products anyone browses, so they have no listings.
+ */
+export function isInfrastructureResource(resource) {
+    const type = resource.config?.appType;
+    if (type === DATABASE_RESOURCE_TYPE)
+        return true;
+    return type === "bring-your-own" && isInfraFramework(resource.config?.framework);
 }
 const GENERAL_CHANNEL_IDS = new Set(["toolradar", "product-hunt", "awesome-lists"]);
 const NON_JS_LANGUAGES = new Set([
@@ -67,6 +80,8 @@ export function hasPluginSurface(resource) {
 }
 /** Channels that fit this resource's type, plugin/skill surface and packaging. */
 export function channelsForResource(resource) {
+    if (isInfrastructureResource(resource))
+        return [];
     const type = resource.config?.appType;
     const hasPlugin = hasPluginSurface(resource);
     const hasSkills = hasSkillFiles(resource.path);
@@ -116,7 +131,7 @@ function listSourceFiles(dir, out = [], depth = 0) {
  * registerTool({ name: "x" }), server.tool("x") or mcp.tool("x") on an MCP server object, and
  * Python @mcp.tool / @mcp.tool(...) decorators. A .tool("x") call on any other object is not counted.
  */
-export function readToolsAndPrompts(resourceDir) {
+export function readToolsAndPrompts(resourceDir, warnings) {
     const tools = new Set();
     const prompts = new Set();
     const toolPatterns = [
@@ -132,7 +147,14 @@ export function readToolsAndPrompts(resourceDir) {
         /@\w+\.prompt\b[^\n]*\n[^\S\n]*(?:async[^\S\n]+)?def[^\S\n]+(\w+)/g,
     ];
     for (const file of listSourceFiles(resourceDir)) {
-        const text = fs.readFileSync(file, "utf-8");
+        let text;
+        try {
+            text = fs.readFileSync(file, "utf-8");
+        }
+        catch {
+            warnings?.push(`Skipped unreadable source: ${path.relative(resourceDir, file)}`);
+            continue;
+        }
         for (const re of toolPatterns)
             for (const m of text.matchAll(re))
                 tools.add(m[1]);

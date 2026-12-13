@@ -154,7 +154,7 @@ export function checkPrivateNpmRegistry(
   if (!verdaccioLicensed && !npmrcPointsAtVerdaccio(projectRoot)) {
     return {
       name: "Private npm registry",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message:
         "Verdaccio is enabled in the project config but needs a Premium license, so Flisk will not start it - skipped",
@@ -164,7 +164,7 @@ export function checkPrivateNpmRegistry(
   if (!projectExpectsVerdaccio(projectRoot)) {
     return {
       name: "Private npm registry",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Private npm registry (Verdaccio) not enabled for this project - skipped",
     };
@@ -276,7 +276,7 @@ export function checkIngressPorts(
   if (options?.gateway === false || options?.capabilities?.gateway === false) {
     return {
       name: "Ingress Ports",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Gateway capability disabled - skipped ingress port check",
     };
@@ -288,8 +288,8 @@ export function checkIngressPorts(
     dockerPs = runHostCommand(
       exec,
       "docker",
-      ["ps", "--format", "{{.Names}}\\t{{.Image}}\\t{{.Ports}}"],
-      "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}'",
+      [...SHARED_DOCKER_PS.args],
+      SHARED_DOCKER_PS.shellCommand,
       {
         stdio: "pipe",
         encoding: "utf-8",
@@ -300,7 +300,7 @@ export function checkIngressPorts(
   } catch {
     return {
       name: "Ingress Ports",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Docker not available - skipped ingress port check",
     };
@@ -422,23 +422,28 @@ function describeProbeFailure(probe: HealthProbe): string {
  * Turns health-URL probes into a doctor result.
  *
  * "Nothing answered" (connection refused or timeout on every probe) means the
- * stack is down or Traefik never bound :80, so the check is skipped. Any HTTP
- * response counts as an answer, including a 404 or 502 from Traefik: that means
- * the ingress is up and the service behind it is not reachable, which is a
- * failure. Treating only 2xx as "responded" reported a running Traefik with no
- * route as "Traefik never bound :80" and skipped the check.
+ * stack is down or Traefik never bound the ingress port, so the check is
+ * skipped. Any HTTP response counts as an answer, including a 404 or 502 from
+ * Traefik: that means the ingress is up and the service behind it is not
+ * reachable, which is a failure. Treating only 2xx as "responded" reported a
+ * running Traefik with no route as "Traefik never bound" and skipped the check.
+ *
+ * `ingressPort` is the port the running stack actually chose (the ping port):
+ * when 80 was taken, Flisk falls back (for example to 8080), and the hint must
+ * name that port, not :80 (#698). It defaults to 80 for callers that do not know.
  */
-export function summarizeServiceProbes(probes: HealthProbe[]): CheckResult {
+export function summarizeServiceProbes(probes: HealthProbe[], ingressPort?: number): CheckResult {
   const answered = probes.filter((probe) => probe.status !== undefined);
   const failed = probes.filter((probe) => !probe.ok);
 
   if (answered.length === 0) {
+    const port = ingressPort ?? 80;
     return {
       name: "Service Health",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
-      message: `No services responded - skipped ping of ${formatCount(probes.length, "service")} (stack may be down, or Traefik never bound :80)`,
-      fix: "If `flisk up` is already running, check Traefik/port 80 in the Tilt UI. Otherwise start with: flisk up",
+      message: `No services responded - skipped ping of ${formatCount(probes.length, "service")} (stack may be down, or Traefik never bound :${port})`,
+      fix: `If \`flisk up\` is already running, check Traefik/port ${port} in the Tilt UI. Otherwise start with: flisk up`,
     };
   }
 
@@ -473,7 +478,7 @@ export function summarizeSmokeResults(results: SmokeResult[]): CheckResult {
   if (results.length === 0) {
     return {
       name: "Service Smoke",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "No read-only smoke checks declared",
     };
@@ -504,7 +509,7 @@ export function summarizeAdvertisedProbes(probes: HealthProbe[]): CheckResult {
   if (answered.length === 0) {
     return {
       name: "Advertised Endpoints",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "No services responded - skipped advertised endpoint check",
     };
@@ -562,8 +567,8 @@ export async function checkHostPorts(
     dockerPs = runHostCommand(
       exec,
       "docker",
-      ["ps", "--format", "{{.Names}}\\t{{.Image}}\\t{{.Ports}}"],
-      "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Ports}}'",
+      [...SHARED_DOCKER_PS.args],
+      SHARED_DOCKER_PS.shellCommand,
       {
         stdio: "pipe",
         encoding: "utf-8",
@@ -817,7 +822,7 @@ export function checkHealthRoutes(
   } catch {
     return {
       name: "Health Routes",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "Could not read services - skipped health route check",
     };
@@ -826,7 +831,7 @@ export function checkHealthRoutes(
   if (backends.length === 0) {
     return {
       name: "Health Routes",
-      didPass: true,
+      didPass: null,
       isSkipped: true,
       message: "No backend services to check",
     };

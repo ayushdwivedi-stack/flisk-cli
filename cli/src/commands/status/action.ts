@@ -16,7 +16,7 @@ import {
   findStaleDisabledResources,
   getDeferredResourceNames,
 } from "../../utils/doctor-runtime.js";
-import { FliskError, runCommand } from "../../utils/errors.js";
+import { errorFactories, FliskError, runCommand } from "../../utils/errors.js";
 import { projectEnvLookup } from "../../utils/extra-port-publish.js";
 import { formatBytes, formatCount, showDetail, showStep } from "../../utils/formatting.js";
 import { getHostPortPlan, resolveRuntimeTiltPort } from "../../utils/host-port-config.js";
@@ -32,6 +32,7 @@ import {
 } from "../../utils/native-runtime.js";
 import { isNativeProject, isNativeService } from "../../utils/native-service.js";
 import { findProjectRoot } from "../../utils/paths.js";
+import { readProjectJson } from "../../utils/project-reader.js";
 import { resolveCommandProject } from "../../utils/project-resolution.js";
 import { relativeResourceFolder } from "../../utils/resource-relative-path.js";
 import { applyServiceLocalOverrides } from "../../utils/service-local-overrides.js";
@@ -78,7 +79,6 @@ export type StatusActionOptions = {
   verbose?: boolean;
   stacks?: boolean;
   stack?: string;
-  resources?: boolean;
   tilt?: boolean;
   gateway?: boolean;
   unhealthy?: boolean;
@@ -149,9 +149,7 @@ export async function statusAction(options: StatusActionOptions, command: Comman
       if (inferredProject) {
         // An inferred project has no stacks, so a requested stack cannot match.
         if (options.stack) {
-          throw new FliskError(`Unknown stack "${options.stack}".`, [
-            "This project has no stacks. Run flisk status without --stack.",
-          ]);
+          throw errorFactories.stackNotFound(options.stack);
         }
         const stateRoot = inferredStateRoot(process.cwd());
         const runState = readNativeRunState(stateRoot);
@@ -248,14 +246,14 @@ export async function statusAction(options: StatusActionOptions, command: Comman
       json: options.json,
     });
 
-    // Discover first: outside a project this fails before any status line is printed.
+    // Reject a damaged project manifest before displaying status based on fallback settings.
+    readProjectJson(projectRoot, { rejectInvalid: true });
     const all = createDiscoveryContext();
+    if (all.problems.length > 0) process.exitCode = 1;
     const stack = options.stack;
     const stacks = stack ? all.stacks.filter((entry) => entry.name === stack) : all.stacks;
     if (stack && !stacks.length) {
-      throw new FliskError(`Unknown stack "${stack}".`, [
-        "Use flisk stacks to list the available stacks.",
-      ]);
+      throw errorFactories.stackNotFound(stack, all.stackNames);
     }
     const discovery = stack
       ? {
@@ -319,20 +317,18 @@ export async function statusAction(options: StatusActionOptions, command: Comman
             launchResources.map((resource) => resource.name),
           )
         : null;
-    // Native launch skips locally disabled services, so they have no runtime state. Counting them
-    // would make `status --strict` fail and `unhealthy` lie about a service that was never started.
+    // Both native and container `flisk up` skip `enabled: false` services, so they have no runtime state.
+    // Counting them would make `status --strict` fail and `unhealthy` lie about a service that was never started.
     // They stay in the discovery inventory for informational output.
-    const healthResources = nativeStates ? launchResources : discovery.resources;
+    const healthResources = launchResources;
     const healthNames = new Set(healthResources.map((resource) => resource.name));
-    const healthStacks = nativeStates
-      ? discovery.stacks.map((stack) => ({
-          ...stack,
-          resources: stack.resources.filter((resource) => healthNames.has(resource.name)),
-        }))
-      : discovery.stacks;
-    const healthUnassigned = nativeStates
-      ? discovery.unassignedResources.filter((resource) => healthNames.has(resource.name))
-      : discovery.unassignedResources;
+    const healthStacks = discovery.stacks.map((stack) => ({
+      ...stack,
+      resources: stack.resources.filter((resource) => healthNames.has(resource.name)),
+    }));
+    const healthUnassigned = discovery.unassignedResources.filter((resource) =>
+      healthNames.has(resource.name),
+    );
     const nativeRun = nativeStates && projectRoot ? readNativeRunState(projectRoot) : null;
     // A checkout running under its own name can listen on a free port instead of the one in service.json.
     const runtimePorts = nativeRuntimePorts(nativeRun);
@@ -374,6 +370,9 @@ export async function statusAction(options: StatusActionOptions, command: Comman
       showStep("Flisk Status\n");
       if (nativeStates) {
         console.log(chalk.bold("Runtime:"), "local processes (no Docker, no Tilt)");
+        if (options.tilt) {
+          showDetail("Tilt does not apply: this project runs local processes.");
+        }
       } else {
         console.log(
           chalk.bold("Tilt:"),
@@ -552,7 +551,12 @@ export async function statusAction(options: StatusActionOptions, command: Comman
         ...(projectRoot ? { checkout: getCheckoutIdentity(projectRoot) } : {}),
         // A project of local processes has no Tilt at all (#5131): readiness is a top-level answer there, not a tilt block.
         ...(nativeStates
-          ? { readiness: readinessOut }
+          ? {
+              readiness: readinessOut,
+              ...(options.tilt
+                ? { tiltNote: "Tilt does not apply: this project runs local processes" }
+                : {}),
+            }
           : {
               tilt: {
                 // A Tilt answer from another project means this project has no Tilt, even if the Tilt CLI is installed.
@@ -607,21 +611,26 @@ export async function statusAction(options: StatusActionOptions, command: Comman
           gateway: gatewayEnabled,
           native: nativeProject,
         }),
-        stacks: discovery.stacks.map((stack, index) => ({
-          name: stack.name,
-          resourceCount: stack.resourceCount,
-          resources: stack.resources.map((resource) => resource.name),
-          healthyCount: stack.resources.filter(
-            (resource) =>
-              healthNames.has(resource.name) && serviceStates?.[resource.name]?.status === "ready",
-          ).length,
-          // What healthyCount is out of: countable resources less any database with no process of its own, and less
-          // locally disabled services that the native launch never starts.
-          healthTotal: healthCountedResources(
-            healthStacks[index]?.resources ?? stack.resources,
-            serviceStates,
-          ).length,
-        })),
+        ...(options.stacks === false
+          ? {}
+          : {
+              stacks: discovery.stacks.map((stack, index) => ({
+                name: stack.name,
+                resourceCount: stack.resourceCount,
+                resources: stack.resources.map((resource) => resource.name),
+                healthyCount: stack.resources.filter(
+                  (resource) =>
+                    healthNames.has(resource.name) &&
+                    serviceStates?.[resource.name]?.status === "ready",
+                ).length,
+                // What healthyCount is out of: countable resources less any database with no process of its own, and less
+                // locally disabled services that the native launch never starts.
+                healthTotal: healthCountedResources(
+                  healthStacks[index]?.resources ?? stack.resources,
+                  serviceStates,
+                ).length,
+              })),
+            }),
         unassignedResources: discovery.unassignedResources.map((resource) => resource.name),
         // The service.json files discovery skipped (invalid JSON or fields), so `resources` is not silently short.
         ...skippedServiceFiles(discovery.problems, projectRoot),
@@ -650,7 +659,9 @@ export async function statusAction(options: StatusActionOptions, command: Comman
     }
 
     console.log(chalk.bold("Resources:"), `${discovery.resources.length} discovered`);
-    console.log(chalk.bold("Stacks:"), `${discovery.stacks.length} defined`);
+    if (options.stacks !== false) {
+      console.log(chalk.bold("Stacks:"), `${discovery.stacks.length} defined`);
+    }
 
     const hasStates = serviceStates !== null && Object.keys(serviceStates).length > 0;
     const unhealthyOnly = Boolean(options.unhealthy);
@@ -679,7 +690,7 @@ export async function statusAction(options: StatusActionOptions, command: Comman
     }
 
     // With service states the grouped "Services:" section below replaces the plain per-stack counts.
-    if (!hasStates && !unhealthyOnly) {
+    if (!hasStates && !unhealthyOnly && options.stacks !== false) {
       for (const stack of discovery.stacks) {
         showDetail(`${stack.name}: ${formatCount(stack.resources.length, "resource")}`);
         if (options.verbose) {
@@ -739,7 +750,20 @@ export async function statusAction(options: StatusActionOptions, command: Comman
       console.log(chalk.bold(unhealthyOnly ? "Unhealthy services:" : "Services:"));
       const unhealthy = new Set(unhealthyServiceNames(healthResources, states));
       if (unhealthyOnly && unhealthy.size === 0) {
-        showDetail(chalk.green("All services are healthy."));
+        // Stopped, unknown, or missing states are not failing, but they are not healthy.
+        // A database with no process of its own is neither.
+        const notRunning = healthResources.filter((resource) => {
+          const state = states[resource.name];
+          return !hasNoOwnProcess(resource, state) && state?.status !== "ready";
+        });
+        if (notRunning.length === 0) {
+          showDetail(chalk.green("All services are healthy."));
+        } else {
+          const names = notRunning.map((resource) => resource.name).join(", ");
+          showDetail(
+            chalk.yellow(`No services are failing or still starting. Not running: ${names}.`),
+          );
+        }
       }
       for (const group of groupServicesByStack(healthStacks, healthUnassigned, states)) {
         const shown = group.resources.filter(
@@ -794,25 +818,30 @@ export async function statusAction(options: StatusActionOptions, command: Comman
         }
       }
     } else if (discovery.resources.length > 0) {
-      // Without a running Tilt, no service state can be read. Say so instead of printing nothing.
+      // Without a running Tilt, no service state can be read. List each service, then print the hint.
       console.log();
       console.log(chalk.bold("Services:"));
+      for (const resource of discovery.resources) {
+        const ports = buildServicePorts(
+          resource,
+          portPlan?.ingressHttp,
+          { gateway: gatewayEnabled, native: nativeProject },
+          envLookup,
+        );
+        const urlPart = ports.url ? ` → ${ports.url}` : "";
+        const usagePart = options.usage
+          ? `  ${chalk.dim(formatServiceUsage(usage?.[resource.name] ?? null, process.platform))}`
+          : "";
+        showDetail(`${resource.name}${urlPart}  unknown${usagePart}`);
+      }
       showDetail(
         foreignTilt
           ? `unknown: the Tilt on port ${tiltPort}${foreignTiltRoot ? ` belongs to ${foreignTiltRoot}` : " runs another project"}, so this project is not running. Start it with: flisk up`
           : `unknown: no Tilt answers on port ${tiltPort}, so nothing is confirmed running. Start with: flisk up`,
       );
-      if (options.usage) {
-        for (const resource of discovery.resources) {
-          showDetail(
-            `${resource.name}: ${formatServiceUsage(usage?.[resource.name] ?? null, process.platform)}`,
-            6,
-          );
-        }
-      }
     }
 
-    if (options.tilt && tiltAvailable && !foreignTilt) {
+    if (options.tilt && !nativeStates && tiltAvailable && !foreignTilt) {
       console.log();
       showStep("Tilt Resources:");
 
@@ -846,7 +875,9 @@ export async function statusAction(options: StatusActionOptions, command: Comman
     }
 
     console.log();
-    showDetail('Run "flisk stacks" to see all stacks.');
+    if (options.stacks !== false) {
+      showDetail('Run "flisk stacks" to see all stacks.');
+    }
     // "Start a stack" is the next step only while nothing runs: `strictNotReady` is null then, and also when no
     // service that can be healthy exists at all. A started stack needs open/logs when healthy, logs when not.
     const notReady = strictNotReadyForRun(

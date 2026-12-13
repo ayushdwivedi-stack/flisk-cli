@@ -1,12 +1,14 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -188,6 +190,50 @@ describe("validateEnvFile parsing", () => {
       "TILT_ENV=dev\nDB_PASSWORD=abc123\nJWT_SECRET=y\nDATABASE_URL=postgresql://postgres@postgres:5432/app_dev\n",
     );
     expect(envValidator.validateEnvFile(root).warnings).toEqual([]);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("private permissions during .env completion", () => {
+  it.each(
+    [0o644, 0o664, 0o666, 0o600].flatMap((mode) =>
+      [false, true].map((repair) => ({ mode, repair })),
+    ),
+  )(
+    "restricts mode $mode before writing generated values (repair: $repair)",
+    ({ mode, repair }) => {
+      const original =
+        "# preserved\nCUSTOM_VALUE=keep\nTILT_ENV=dev\nDB_PASSWORD=fake-existing-password\n";
+      writeEnv(original + (repair ? "JWT_SECRET=\n" : ""));
+      const file = join(root, ".env");
+      chmodSync(file, mode);
+      const actualWrite = atomicWrite.writeTextFileAtomic;
+      const write = vi
+        .spyOn(atomicWrite, "writeTextFileAtomic")
+        .mockImplementation((filePath, content) => {
+          expect(statSync(filePath).mode & 0o777).toBe(0o600);
+          actualWrite(filePath, content);
+        });
+      try {
+        expect(envValidator.completeEnvFile(root)).toContain("JWT_SECRET");
+        expect(write).toHaveBeenCalledOnce();
+        expect(statSync(file).mode & 0o777).toBe(0o600);
+        expect(readEnv()).toContain(original);
+        expect(envValue(readEnv(), "DB_PASSWORD")).toBe("fake-existing-password");
+        expect(envValue(readEnv(), "JWT_SECRET")).toMatch(/^[0-9a-f]{64}$/);
+      } finally {
+        write.mockRestore();
+      }
+    },
+  );
+
+  it("leaves permissions unchanged when no generated values need writing", () => {
+    writeEnv(envValidator.generateEnvFile());
+    const file = join(root, ".env");
+    chmodSync(file, 0o644);
+    const original = readEnv();
+    expect(envValidator.completeEnvFile(root)).toEqual([]);
+    expect(readEnv()).toBe(original);
+    expect(statSync(file).mode & 0o777).toBe(0o644);
   });
 });
 

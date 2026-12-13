@@ -1,3 +1,5 @@
+/** Convert a path relative to the project root into the portable `/`-separated form used in JSON. */
+export declare function toPortableRelative(projectRoot: string, absolutePath: string): string;
 /**
  * The resource folder, relative to the project root, as a portable `/`-separated path.
  *

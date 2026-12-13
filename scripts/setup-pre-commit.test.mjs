@@ -48,6 +48,7 @@ function findBash() {
 }
 
 const bashExecutable = findBash();
+const installHooks = "pre-commit install --hook-type pre-commit --hook-type pre-push";
 
 function posixPath(p) {
   return p.replaceAll("\\", "/");
@@ -152,17 +153,18 @@ exit 0
   }
 }
 
-test("runs pre-commit install when binary is present on PATH", () => {
+test("installs both the pre-commit and pre-push hook stages", () => {
   const result = runSetup({ preCommitPresent: true });
 
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.events.includes("pre-commit install"));
+  assert.ok(result.events.includes(installHooks), result.events.join("\n"));
   assert.equal(result.events.some((event) => event.startsWith("pip")), false);
   assert.match(result.stdout, /Setting up Flisk CLI development environment\.\.\./);
   assert.match(result.stdout, /Installing pre-commit hooks\.\.\./);
   assert.match(result.stdout, /Fast tests passed!/);
-  assert.match(result.stdout, /Setup complete! Pre-commit hooks are now installed\./);
+  assert.match(result.stdout, /Setup complete! Pre-commit and pre-push hooks are installed\./);
   assert.doesNotMatch(result.stdout, /Installing pre-commit\.\.\./);
+  assert.match(result.stdout, /git push.*make test-shell/);
 });
 
 test("asserts clear message and invokes pip when pre-commit binary is missing", () => {
@@ -171,14 +173,14 @@ test("asserts clear message and invokes pip when pre-commit binary is missing", 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Installing pre-commit\.\.\./);
   assert.match(result.stdout, /Installing pre-commit hooks\.\.\./);
-  assert.match(result.stdout, /Setup complete! Pre-commit hooks are now installed\./);
+  assert.match(result.stdout, /Setup complete! Pre-commit and pre-push hooks are installed\./);
 
   const pipCall = result.events.find((event) => event.startsWith("pip install"));
   assert.ok(pipCall, "pip install must be invoked when pre-commit is missing");
   assert.match(pipCall, /--require-hashes/);
   assert.match(pipCall, /-r .*requirements-pre-commit\.txt/);
 
-  assert.ok(result.events.includes("pre-commit install"));
+  assert.ok(result.events.includes(installHooks), result.events.join("\n"));
 });
 
 test("halts with non-zero exit code when pip installation fails", () => {
@@ -206,7 +208,7 @@ test("reports dependency notice and exits 0 when fast tests fail", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Some tests may need dependencies, but pre-commit is installed\./);
   assert.doesNotMatch(result.stdout, /Fast tests passed!/);
-  assert.match(result.stdout, /Setup complete! Pre-commit hooks are now installed\./);
+  assert.match(result.stdout, /Setup complete! Pre-commit and pre-push hooks are installed\./);
   assert.ok(result.events.includes("python3 -m pytest -m fast --no-cov -q"));
 });
 

@@ -4,6 +4,17 @@ import { describe, expect, it } from "vitest";
 import { configCommand } from "../config.js";
 
 describe("config subcommands help examples", () => {
+  it.each(["enable-infra", "disable-infra"])("shows %s examples", (name) => {
+    const command = configCommand.commands.find((candidate) => candidate.name() === name);
+    let help = "";
+    command?.configureOutput({ writeOut: (text) => (help += text) });
+    command?.outputHelp();
+
+    expect(help).toMatch(/^Examples:$/m);
+    expect(help.split(/\r?\n/)).toContain(`  flisk config ${name} monitoring`);
+    expect(help).toContain(`flisk config ${name} monitoring --dry-run`);
+  });
+
   it("verifies config regenerate help examples", () => {
     const regenerateCmd = configCommand.commands.find((c) => c.name() === "regenerate");
     let help = "";

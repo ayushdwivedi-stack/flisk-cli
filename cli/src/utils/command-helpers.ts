@@ -3,8 +3,9 @@
 import { writeSync } from "node:fs";
 import type { Command } from "commander";
 import type { ValidationResult } from "../types/index.js";
-import { rewriteUnknownCommandMessage } from "./command-suggestions.js";
+import { formatDidYouMean, rewriteUnknownCommandMessage } from "./command-suggestions.js";
 import { FliskError, showErrorAndExit } from "./errors.js";
+import { showError } from "./flisk-error.js";
 import { showCancelled } from "./formatting.js";
 import { createMachineEnvelope } from "./machine-output.js";
 import { promptConfirm } from "./prompt.js";
@@ -74,7 +75,7 @@ function splitDidYouMean(message: string): { message: string; didYouMean?: strin
 /**
  * Routes a command's usage errors (unknown option or command, missing argument or option
  * value, excess arguments) to the `{schemaVersion, data: null, errors}` envelope on stdout when
- * `--json` is requested, with the same exit code. Without `--json` the output is unchanged.
+ * `--json` is requested. In text mode, unknown commands and options point to the relevant help.
  * `hint` is added as a suggestion for excess positional arguments (#4246, #4251).
  */
 export function routeUsageErrorsToJson<T extends Command>(command: T, hint?: string): T {
@@ -90,7 +91,32 @@ export function routeUsageErrorsToJson<T extends Command>(command: T, hint?: str
   command.configureOutput({
     outputError: (str, write) => {
       if (isJsonRequested(command)) return;
-      outputError(rewriteMessage(str), write);
+      const rewritten = rewriteMessage(str);
+      const { message, didYouMean } = splitDidYouMean(rewritten.trimEnd());
+      const unknown = /^error: (unknown (?:command|option) .+)$/.exec(message);
+      if (!unknown?.[1]) {
+        outputError(rewritten, write);
+        return;
+      }
+      const names: string[] = [];
+      for (let current: Command | null = command; current; current = current.parent) {
+        names.unshift(current.name());
+      }
+      const invocation = names.join(" ");
+      const suggestions = [`Run \`${invocation} --help\`.`];
+      if (didYouMean) {
+        const choices = didYouMean.replace(/^Did you mean (?:one of )?/, "").slice(0, -1);
+        const matches = choices.split(", ").slice(0, 3);
+        const targets = unknown[1].startsWith("unknown command")
+          ? matches.map((name) => `\`${invocation} ${name}\``)
+          : matches;
+        suggestions.unshift(formatDidYouMean(targets).trim().slice(1, -1));
+      }
+      showError(
+        unknown[1].replace(/^u/, "U"),
+        command.parent ? `In ${invocation}` : undefined,
+        suggestions,
+      );
     },
     writeErr: (str) => {
       if (isJsonRequested(command)) return;
@@ -104,23 +130,22 @@ export function routeUsageErrorsToJson<T extends Command>(command: T, hint?: str
     // Every parse error is a usage error: an unknown command or option, a missing
     // argument or option value, extra arguments. The commands report their own value
     // errors with exit code 2, so a parser error must not exit 1 next to them (#4523).
-    let exitCode = err.exitCode && err.exitCode !== 1 ? err.exitCode : 2;
-    if (json && err.code === "commander.unknownCommand") {
-      // An unknown command is the conventional command failure, so its JSON envelope
-      // keeps exit 1; only the other parser errors were aligned with value errors (#4533).
-      exitCode = 1;
-    }
+    const exitCode = err.exitCode && err.exitCode !== 1 ? err.exitCode : 2;
     if (json) {
-      const { message, didYouMean } = splitDidYouMean(rewriteMessage(err.message));
+      const parsed = splitDidYouMean(rewriteMessage(err.message));
+      const raw = parsed.message.replace(/^error: /, "");
+      const message = raw.charAt(0).toUpperCase() + raw.slice(1);
       const suggestions = [
-        ...(didYouMean ? [didYouMean] : []),
+        ...(parsed.didYouMean ? [parsed.didYouMean] : []),
         ...(err.code === "commander.excessArguments" && hint ? [hint] : []),
+        "Run flisk --help to see available commands.",
       ];
       const envelope = createMachineEnvelope(null, [
         { code: "USAGE", message, ...(suggestions.length > 0 ? { suggestions } : {}) },
       ]);
       // Synchronous: a queued pipe write would be lost to process.exit() below.
       writeSync(1, `${JSON.stringify(envelope)}\n`);
+      writeSync(2, `${message}\n`);
     }
     process.exit(exitCode);
   });
@@ -171,7 +196,7 @@ export function attachNoPositionalHint<T extends Command>(
         : commandName;
       const formatTypedName = (text: string) =>
         text.replaceAll(`flisk ${commandName}`, `flisk ${name}`);
-      const error = new FliskError(formatTypedName(hint), suggestions.map(formatTypedName));
+      const error = new FliskError(formatTypedName(hint), suggestions.map(formatTypedName), 2);
       if (isJsonRequested(command)) {
         const envelope = createMachineEnvelope(null, [
           { code: "USAGE", message: error.message, suggestions: error.suggestions },

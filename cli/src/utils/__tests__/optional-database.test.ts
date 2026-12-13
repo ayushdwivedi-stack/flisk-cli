@@ -234,14 +234,14 @@ describe("Optional Database Capability", () => {
       const result = await checkPostgresCredentials("/tmp/nonexistent", undefined as never, {
         database: false,
       });
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
       expect(result.message).toContain("Database capability is disabled");
     });
 
     it("skips checkSharedPlatformPostgres when database capability is disabled", () => {
       const result = checkSharedPlatformPostgres("/tmp/nonexistent", { database: false });
-      expect(result.didPass).toBe(true);
+      expect(result.didPass).toBe(null);
       expect(result.isSkipped).toBe(true);
       expect(result.message).toContain("Database capability is disabled");
     });

@@ -28,7 +28,7 @@ describe("checkCustomDockerfiles", () => {
     service("api", { dockerfile: "Dockerfile.custom" });
     const result = checkCustomDockerfiles(project.root);
     expect(result.didPass).toBe(false);
-    expect(result.message).toContain(join("services", "app", "api", "service.json"));
+    expect(result.message).toContain("services/app/api/service.json");
     expect(result.message).toContain("dockerfile");
     expect(result.fix).toContain("generated Dockerfile");
   });

@@ -57,20 +57,16 @@ describe("flisk resource --frameworks", () => {
     }
   });
 
-  it("marks a framework that cannot be combined with the requested language", () => {
+  it("lists only the frameworks the named language can scaffold, and says so when there are none", () => {
     const result = flisk(["resource", "--type", "backend", "--language", "python", "--frameworks"]);
 
     expect(result.status, result.stderr).toBe(0);
-    const listed = rows(result.stdout);
-    expect(listed.map((row) => row[0])).toEqual(Object.keys(BACKEND_FRAMEWORKS));
-    for (const row of listed) {
-      // Python owns its runtime, so no framework can be combined with it.
-      expect(row[2]).toBe("bun");
-      expect(row[3]).toBe("incompatible with --language python");
-      // The command creates the resource in the requested language: that language owns its runtime,
-      // so it has no framework to pick.
-      expect(row[4]).toBe("flisk resource <name> --type backend --language python");
-    }
+    // Python owns its runtime, so no framework can be combined with it: the rest would carry a command
+    // that builds a Bun service instead (#269, #274).
+    expect(rows(result.stdout)).toEqual([]);
+    expect(result.stderr).toContain(
+      "No listed backend framework is compatible with --language python",
+    );
   });
 
   it("keeps a language that can be combined with a framework compatible", () => {
@@ -86,13 +82,28 @@ describe("flisk resource --frameworks", () => {
     }
   });
 
-  it("fails for a resource type that has no frameworks", () => {
-    const result = flisk(["resource", "--type", "worker", "--frameworks"]);
+  it("fails for resource types without frameworks using the typed name and suggesting omitting --type for backend (#271)", () => {
+    for (const typedType of ["worker", "mcp", "agent", "inference", "byo", "sdk"] as const) {
+      const result = flisk(["resource", "--type", typedType, "--frameworks"]);
 
-    expect(result.status).not.toBe(0);
-    expect(`${result.stdout}${result.stderr}`).toMatch(
-      /No frameworks are registered for --type worker/,
-    );
+      expect(result.status, typedType).not.toBe(0);
+      const output = `${result.stdout}${result.stderr}`;
+      expect(output, typedType).toContain(`No frameworks are registered for --type ${typedType}.`);
+      expect(output, typedType).toContain("Omit --type to list the backend frameworks");
+      expect(output, typedType).not.toContain("Omit --type to list the frontend frameworks");
+
+      const jsonResult = flisk(["resource", "--type", typedType, "--frameworks", "--json"]);
+      expect(jsonResult.status, `${typedType} --json`).not.toBe(0);
+      const envelope = JSON.parse(jsonResult.stdout) as {
+        errors: Array<{ code: string; message: string; suggestions: string[] }>;
+      };
+      expect(envelope.errors[0]?.message, `${typedType} --json`).toBe(
+        `No frameworks are registered for --type ${typedType}.`,
+      );
+      expect(envelope.errors[0]?.suggestions, `${typedType} --json`).toContain(
+        "Omit --type to list the backend frameworks",
+      );
+    }
   });
 
   it("fails for an unknown type or language", () => {
@@ -138,6 +149,40 @@ describe("flisk resource --frameworks", () => {
     expect(help).toContain(
       "List registered frameworks for the resource type and exit (--type frontend, --type backend, --type database, --type queue, --type storage, --type mail, --type payment)",
     );
+  });
+
+  it("matches --framework option help lists to --frameworks inventory for database and storage (#271)", () => {
+    const helpResult = flisk(["resource", "--help"]);
+    expect(helpResult.status, helpResult.stderr).toBe(0);
+    const normalizedHelp = helpResult.stdout.replace(/\s+/g, " ");
+    const frameworkHelpMatch = normalizedHelp.match(/--framework <id> (.*?) --frameworks List\b/);
+    expect(frameworkHelpMatch).not.toBeNull();
+    const frameworkHelp = frameworkHelpMatch?.[1] ?? "";
+
+    const extractIds = (section: string): string[] => {
+      const cleaned = section.replace(/\([^)]*\)/g, "");
+      return cleaned
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean);
+    };
+
+    const databaseSection = frameworkHelp.match(/\bdatabase\s+([^;]+)/i)?.[1] ?? "";
+    const queueSection = frameworkHelp.match(/\bqueue\s+([^;]+)/i)?.[1] ?? "";
+    const storageSection = frameworkHelp.match(/\bstorage\s+([^;]+)/i)?.[1] ?? "";
+    const mailSection = frameworkHelp.match(/\bmail\s+([^;]+)/i)?.[1] ?? "";
+    const paymentSection = frameworkHelp.match(/\bpayment\s+([^;]+)/i)?.[1] ?? "";
+
+    const idsFor = (type: string): string[] =>
+      JSON.parse(
+        flisk(["resource", "--type", type, "--frameworks", "--json"]).stdout,
+      ).data.frameworks.map((f: { id: string }) => f.id);
+
+    expect(extractIds(databaseSection)).toEqual(idsFor("database"));
+    expect(extractIds(queueSection)).toEqual(idsFor("queue"));
+    expect(extractIds(storageSection)).toEqual(idsFor("storage"));
+    expect(extractIds(mailSection)).toEqual(idsFor("mail"));
+    expect(extractIds(paymentSection)).toEqual(idsFor("payment"));
   });
 
   it("lists the database frameworks: the shared Postgres first, then Redis, Qdrant and MLflow", () => {

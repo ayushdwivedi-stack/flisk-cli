@@ -82,7 +82,7 @@ export async function isHostPortAvailable(port: number): Promise<boolean> {
 
 function parsePort(name: string, value: string): number {
   const port = Number(value);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  if (!/^\d+$/.test(value.trim()) || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new FliskError(
       `${name} must be an integer between 1 and 65535 (received ${JSON.stringify(value)})`,
       ["Provide a valid port number between 1 and 65535"],
@@ -108,6 +108,23 @@ export async function createHostPortPlan(options: HostPortPlanOptions = {}): Pro
     ...(gatewayEnabled ? (["ingressHttp", "ingressHttps"] as const) : []),
     ...(dbEnabled ? (["postgres"] as const) : []),
   ];
+  const explicitPorts = new Map<(typeof keys)[number], number>();
+  const explicitOwners = new Map<number, (typeof keys)[number]>();
+  for (const key of keys) {
+    const value = env[ENV_KEYS[key]];
+    if (!value?.trim()) continue;
+    const port = parsePort(ENV_KEYS[key], value);
+    const owner = explicitOwners.get(port);
+    if (owner !== undefined) {
+      throw new FliskError(
+        `${ENV_KEYS[key]}=${port} conflicts with ${ENV_KEYS[owner]}=${port}.`,
+        ["Assign different host ports or unset one override to use a fallback port"],
+        1,
+      );
+    }
+    explicitPorts.set(key, port);
+    explicitOwners.set(port, key);
+  }
 
   if (!dbEnabled) {
     selected.postgres = requestedPorts.postgres;
@@ -122,12 +139,12 @@ export async function createHostPortPlan(options: HostPortPlanOptions = {}): Pro
   }
 
   for (const key of keys) {
-    const envValue = env[ENV_KEYS[key]];
-    const explicit = envValue !== undefined && envValue.trim() !== "";
+    const override = explicitPorts.get(key);
+    const explicit = override !== undefined;
     const range = options.ranges?.[key] ?? DEFAULT_HOST_PORT_RANGES[key];
     const preferred = PREFERRED_HOST_PORTS[key];
     const candidates = explicit
-      ? [parsePort(ENV_KEYS[key], envValue)]
+      ? [override]
       : [
           ...(preferred === undefined ? [] : [preferred]),
           ...Array.from({ length: range.end - range.start + 1 }, (_, index) => range.start + index),
@@ -137,6 +154,7 @@ export async function createHostPortPlan(options: HostPortPlanOptions = {}): Pro
     let held: { port: number; owner: string } | undefined;
     for (const port of candidates) {
       if (reserved.has(port)) continue;
+      if (!explicit && explicitOwners.has(port)) continue;
       const owner = options.heldPorts?.get(port);
       if (owner !== undefined) {
         held = held ?? { port, owner };

@@ -157,6 +157,8 @@ export const RESOURCE_FEATURES = {
         output_file: "(Traefik + Sablier Docker labels on the resource's own compose service; with deferStart, also a generated Traefik file-provider dynamic-config entry, wake gateway, and image prebuild resource)",
     },
 };
+/** The names `flisk resource --feature` accepts; each one it is given is written to service.json featuresEnabled. */
+export const RESOURCE_COMMAND_FEATURES = ["prisma", "drizzle", "ddd"];
 /**
  * Get default features for a resource type
  */

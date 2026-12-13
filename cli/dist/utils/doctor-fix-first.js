@@ -41,6 +41,8 @@ const RULES = {
         tier: 3,
         command: (platform) => (POSIX(platform) ? bunInstallCommand : null),
     },
+    "Local service dependencies": { tier: 3, command: (_platform, result) => result.fix ?? null },
+    "Service commands": { tier: 4, command: (_platform, result) => result.fix ?? null },
     "Docker Network Pool": { tier: 4, command: () => "flisk down --prune-networks" },
     "Docker networks": { tier: 4, command: () => "flisk down --prune-networks" },
     // Build cache only: it frees the most after image builds and never removes an image, container or volume a running

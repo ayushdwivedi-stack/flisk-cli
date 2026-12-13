@@ -274,7 +274,7 @@ describe("checkCodingAgents result shape", () => {
 
   it("is skipped on Windows where ps and lsof do not exist", () => {
     const result = checkCodingAgents(baseOptions({ platform: "win32" }));
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.isSkipped).toBe(true);
   });
 

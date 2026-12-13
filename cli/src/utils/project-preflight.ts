@@ -6,7 +6,7 @@ import path from "node:path";
 import { PACKAGE_JSON } from "./constants.js";
 import { FliskError } from "./errors.js";
 
-function jsonSyntaxLine(error: unknown, text: string): number {
+export function jsonSyntaxLine(error: unknown, text: string): number {
   const position = (error as { position?: unknown } | null)?.position;
   if (typeof position === "number" && position >= 0) {
     return text.slice(0, position).split("\n").length;

@@ -23,6 +23,7 @@ import { writeStackAssignments } from "./stack/assign.js";
 import { confirmStackUpdate, promptForResources, promptForStackName } from "./stack/prompt.js";
 import {
   assertCompatibleStackOptions,
+  assertJsonStackMode,
   assertNoExtraStackArguments,
   assertNonInteractiveInputs,
   isBareStackListRequest,
@@ -68,7 +69,17 @@ export const stackCommand = addYesOption(new Command("stack"))
   )
   .action(async (stackName, extra: string[], options) => {
     const action = async (): Promise<JsonCommandResult> => {
-      assertNoExtraStackArguments(stackName, extra);
+      assertNoExtraStackArguments(stackName, extra, {
+        isTTY: process.stdin.isTTY === true && !options.json,
+        stackOf: (name) => {
+          try {
+            return createDiscoveryContext().resources.find((r) => r.name === name)?.stack;
+          } catch {
+            return undefined;
+          }
+        },
+      });
+      assertJsonStackMode(stackName, options);
 
       const projectRoot = options.json ? findProjectRoot() : requireProjectRoot();
 
@@ -153,10 +164,13 @@ export const stackCommand = addYesOption(new Command("stack"))
         return report();
       }
 
+      // An invalid name is reported before the TTY/confirmation checks, so a script that
+      // is told to add --yes does not then hit a different error (#583).
+      if (stackName) assertValid(validateStackName(stackName));
+
       // --json never prompts: it takes the same arguments as a run without a terminal.
       assertNonInteractiveInputs(stackName, options, process.stdin.isTTY === true);
 
-      if (stackName) assertValid(validateStackName(stackName));
       let targetStack = options.remove ? null : stackName;
       if (!targetStack && !options.remove) {
         targetStack = await promptForStackName();

@@ -10,6 +10,7 @@ import { JsonCommandError } from "../utils/json-command.js";
 import { createMachineEnvelope, toMachineError } from "../utils/machine-output.js";
 import { findProjectRoot } from "../utils/paths.js";
 import { classifyRepoDestination, cloneMissingRepos, planRepoClones, redactRepoUrl, selectConfiguredRepos, validateRepoDir, } from "../utils/project-repos.js";
+import { addProjectOption } from "../utils/project-resolution.js";
 /** Shared empty-state message when `.flisk/project.json` has no `repos` entries. */
 const NO_REPOS_CONFIGURED_MESSAGE = "No external repositories configured in .flisk/project.json.";
 /** Human `Cloned` column values, aligned with what `repos clone` will do to each destination. */
@@ -41,11 +42,12 @@ function printPlan(plan) {
         }
     }
 }
-export const reposCommand = new Command("repos").description("List or clone the Git repositories configured in .flisk/project.json");
+export const reposCommand = addProjectOption(new Command("repos"), "repos").description("List or clone the Git repositories configured in .flisk/project.json");
 reposCommand
     .command("list")
     .description("List configured repositories without cloning")
     .option("--json", "Print one JSON report")
+    .addHelpText("after", "\nExamples:\n  flisk repos list\n  flisk repos list --json")
     .action((options) => {
     try {
         const root = findProjectRoot();

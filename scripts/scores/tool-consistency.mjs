@@ -310,6 +310,13 @@ function counts(root, tools, tree) {
 	const types = typeSurface(root);
 	const union = /export type ResourceType =([^;]*);/.exec(types)?.[1].match(/"[^"]+"/g)?.length ?? 0;
 	const creatable = /CREATABLE_RESOURCE_TYPES = \[([^\]]*)\]/.exec(types)?.[1].match(/"[^"]+"/g)?.length ?? 0;
+	const createExtras =
+		/RESOURCE_CREATE_TYPE_VALUES = \[([^\]]*)\]/.exec(types)?.[1]
+			.split(",")
+			.map((s) => s.trim())
+			.filter((s) => s && !s.startsWith("..."))
+			.length ?? 0;
+	const cliCreateTypes = createExtras ? creatable + createExtras : 0;
 	return {
 		tools: tools.length,
 		// With and without Commander's built-in help, which lib.commandTree adds as a command of its own.
@@ -318,7 +325,8 @@ function counts(root, tools, tree) {
 		scorers,
 		// docs/README-xx.md files, with and without the English README they translate.
 		translations: [readmes, readmes + 1],
-		resourceTypes: [union, creatable, creatable + 1].filter(Boolean),
+		// Stored ResourceType union, creatable types (+sdk), and CLI --type values (with/without sdk).
+		resourceTypes: [union, creatable, creatable + 1, cliCreateTypes, cliCreateTypes ? cliCreateTypes + 1 : 0].filter(Boolean),
 	};
 }
 

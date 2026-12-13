@@ -1,11 +1,22 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { showDemoHelp } from "../../commands/help.js";
 import { ExitSignal } from "../../test-support/cli-exit.js";
+import { parseDemoRootOptions } from "../../utils/demo-args.js";
 import {
   countFiles,
   countLabel,
@@ -15,6 +26,9 @@ import {
   runDemoBootstrap,
   writeLog,
 } from "../demo.js";
+
+vi.mock("node:fs", { spy: true });
+vi.mock("../../commands/help.js", { spy: true });
 
 const mocks = vi.hoisted(() => ({
   staleVersionNotice: vi.fn(async () => null as string | null),
@@ -212,6 +226,115 @@ describe("runDemoBootstrap", () => {
     expect(mocks.nativeDemoReason).not.toHaveBeenCalled();
     expect(mocks.cloneProjectTemplate).not.toHaveBeenCalled();
   });
+
+  it.each(
+    [
+      { template: "demo", reason: null, absolute: false },
+      { template: "demo", reason: "--no-docker was passed", absolute: false },
+      { template: "demo", reason: null, absolute: true },
+      { template: "demo", reason: "--no-docker was passed", absolute: true },
+      { template: "restaurant", reason: null, absolute: false },
+      { template: "restaurant", reason: null, absolute: true },
+    ].flatMap((entry) => (["dir", "project"] as const).map((flag) => ({ ...entry, flag }))),
+  )(
+    "refuses a file for $template via --$flag (native reason: $reason, absolute: $absolute) (#514)",
+    async ({ template, reason, absolute, flag }) => {
+      mocks.nativeDemoReason.mockResolvedValue(reason);
+      writeFileSync(join(workdir, "afile"), "hi");
+      const code = await runDemoBootstrap(
+        input({
+          rootOptions: {
+            keep: false,
+            help: false,
+            yes: false,
+            template,
+            [flag]: absolute ? join(workdir, "afile") : "afile",
+          },
+        }),
+      );
+      expect(code).toBe(1);
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining("not a folder"));
+      expect(mocks.nativeDemoReason).not.toHaveBeenCalled();
+      expect(mocks.ensureGlobalInstall).not.toHaveBeenCalled();
+      expect(mocks.runNativeDemo).not.toHaveBeenCalled();
+      expect(mocks.cloneProjectTemplate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.skipIf(process.platform === "win32")("refuses a named pipe before demo setup", async () => {
+    const pipe = join(workdir, "apipe");
+    execFileSync("mkfifo", [pipe]);
+    const code = await runDemoBootstrap(
+      input({
+        rootOptions: { keep: false, help: false, yes: false, template: "demo", dir: pipe },
+      }),
+    );
+    expect(code).toBe(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("not a folder"));
+    expect(mocks.nativeDemoReason).not.toHaveBeenCalled();
+    expect(mocks.ensureGlobalInstall).not.toHaveBeenCalled();
+    expect(mocks.runNativeDemo).not.toHaveBeenCalled();
+    expect(mocks.cloneProjectTemplate).not.toHaveBeenCalled();
+  });
+
+  it("refuses a dangling directory link before demo setup", async () => {
+    const missingTarget = join(workdir, "missing-target");
+    const link = join(workdir, "dangling-target");
+    symlinkSync(missingTarget, link, process.platform === "win32" ? "junction" : "dir");
+
+    const code = await runDemoBootstrap(
+      input({
+        rootOptions: { keep: false, help: false, yes: false, template: "demo", dir: link },
+      }),
+    );
+
+    expect(code).toBe(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("not a folder"));
+    expect(mocks.nativeDemoReason).not.toHaveBeenCalled();
+    expect(mocks.ensureGlobalInstall).not.toHaveBeenCalled();
+    expect(mocks.runNativeDemo).not.toHaveBeenCalled();
+    expect(mocks.cloneProjectTemplate).not.toHaveBeenCalled();
+  });
+
+  it("keeps a directory link as a valid demo destination", async () => {
+    const target = join(workdir, "real-directory");
+    const link = join(workdir, "directory-link");
+    mkdirSync(target);
+    symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+    mocks.nativeDemoReason.mockResolvedValue("--no-docker was passed");
+    mocks.runNativeDemo.mockResolvedValue(3);
+
+    const code = await runDemoBootstrap(
+      input({
+        rootOptions: { keep: false, help: false, yes: false, template: "demo", dir: link },
+      }),
+    );
+
+    expect(code).toBe(3);
+    expect(mocks.runNativeDemo).toHaveBeenCalledWith(
+      expect.objectContaining({ destination: link, reason: "--no-docker was passed" }),
+    );
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each(["dir", "project"] as const)(
+    "prints help before validating a file passed to --%s",
+    async (flag) => {
+      writeFileSync(join(workdir, "afile"), "hi");
+      const code = await runDemoBootstrap(
+        input({
+          rootOptions: { keep: false, help: true, yes: false, template: "demo", [flag]: "afile" },
+        }),
+      );
+      expect(code).toBe(0);
+      expect(showDemoHelp).toHaveBeenCalledOnce();
+      expect(console.error).not.toHaveBeenCalled();
+      expect(mocks.nativeDemoReason).not.toHaveBeenCalled();
+      expect(mocks.ensureGlobalInstall).not.toHaveBeenCalled();
+      expect(mocks.runNativeDemo).not.toHaveBeenCalled();
+      expect(mocks.cloneProjectTemplate).not.toHaveBeenCalled();
+    },
+  );
 
   it("warns about a stale CLI copy before the native demo decision (#4119)", async () => {
     mocks.nativeDemoReason.mockResolvedValue("--no-docker was passed");
@@ -433,6 +556,59 @@ describe("runDemoBootstrap --reset", () => {
       ...overrides,
     });
 
+  function markedNativeDemo(): string {
+    const native = join(home, ".flisk", "flisk-demo-native");
+    const marker = join(native, ".flisk", "demo-native.json");
+    mkdirSync(join(native, ".flisk"), { recursive: true });
+    writeFileSync(marker, "{}\n");
+    mocks.isNativeDemoFolder.mockImplementation(
+      (dir: string) => dir === native && existsSync(marker),
+    );
+    return native;
+  }
+
+  it.each([
+    { args: ["--reset", "--help"] },
+    { args: ["--reset", "--bogus", "--help"] },
+    { args: ["--reset", "junk", "--help"] },
+    { args: ["demo", "--reset", "-h"] },
+  ])("prints demo help before reset for $args", async ({ args }) => {
+    vi.spyOn(process, "stdin", "get").mockReturnValue(
+      Object.create(process.stdin, { isTTY: { value: false } }),
+    );
+    const native = markedNativeDemo();
+    const argv = ["node", "flisk", ...args];
+    vi.mocked(rmSync).mockClear();
+    vi.mocked(showDemoHelp).mockClear();
+
+    expect(
+      await runDemoBootstrap(resetInput({ argv, rootOptions: parseDemoRootOptions(argv) })),
+    ).toBe(0);
+    expect(existsSync(native)).toBe(true);
+    expect(showDemoHelp).toHaveBeenCalledTimes(1);
+    expect(rmSync).not.toHaveBeenCalled();
+    expect(mocks.stopDemoStack).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { args: ["--reset", "--bogus"], error: "unknown option '--bogus'" },
+    { args: ["--reset", "junk"], error: "too many arguments" },
+    { args: ["--reset", "--", "junk"], error: "too many arguments" },
+    { args: ["--reset", "--project"], error: "--project needs a directory" },
+  ])("rejects $args before deleting the demo", async ({ args, error }) => {
+    vi.spyOn(process, "stdin", "get").mockReturnValue(
+      Object.create(process.stdin, { isTTY: { value: false } }),
+    );
+    const native = markedNativeDemo();
+    const argv = ["node", "flisk", ...args];
+
+    expect(
+      await runDemoBootstrap(resetInput({ argv, rootOptions: parseDemoRootOptions(argv) })),
+    ).toBe(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(error));
+    expect(existsSync(native)).toBe(true);
+  });
+
   it("reports when there is no demo folder and starts nothing", async () => {
     expect(await runDemoBootstrap(resetInput())).toBe(0);
     expect(mocks.stopDemoStack).not.toHaveBeenCalled();
@@ -454,6 +630,61 @@ describe("runDemoBootstrap --reset", () => {
     expect(mocks.stopDemoStack).toHaveBeenCalledWith(docker);
     expect(existsSync(docker)).toBe(false);
     expect(existsSync(unmarked)).toBe(true);
+  });
+
+  it("honours --dir without a deprecation note and warns when deprecated --project is used (#726)", async () => {
+    const dirTarget = join(workdir, "my-demo-dir");
+    mkdirSync(join(dirTarget, ".flisk"), { recursive: true });
+    writeFileSync(join(dirTarget, ".flisk", "demo-docker.json"), "{}\n");
+    writeFileSync(join(dirTarget, "big.bin"), "x".repeat(4096));
+
+    const errors: string[] = [];
+    const errSpy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(" "));
+    });
+    try {
+      expect(
+        await runDemoBootstrap(
+          resetInput({
+            rootOptions: {
+              keep: false,
+              reset: true,
+              help: false,
+              yes: true,
+              template: "demo",
+              dir: "my-demo-dir",
+            },
+          }),
+        ),
+      ).toBe(0);
+      expect(existsSync(dirTarget)).toBe(false);
+      expect(errors.join("\n")).not.toContain("deprecated");
+
+      const legacyTarget = join(workdir, "my-demo-legacy");
+      mkdirSync(join(legacyTarget, ".flisk"), { recursive: true });
+      writeFileSync(join(legacyTarget, ".flisk", "demo-docker.json"), "{}\n");
+      expect(
+        await runDemoBootstrap(
+          resetInput({
+            rootOptions: {
+              keep: false,
+              reset: true,
+              help: false,
+              yes: true,
+              template: "demo",
+              dir: "my-demo-legacy",
+              project: "my-demo-legacy",
+              usedDeprecatedProject: true,
+            },
+          }),
+        ),
+      ).toBe(0);
+      expect(existsSync(legacyTarget)).toBe(false);
+      expect(errors.join("\n")).toContain("--project is deprecated");
+      expect(errors.join("\n")).toContain("--dir <path>");
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it("honours --project and leaves unrelated folders alone", async () => {

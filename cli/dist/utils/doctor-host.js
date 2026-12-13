@@ -11,7 +11,7 @@ export { DISK_CLEANUP_FIX, DISK_FAIL_GIB, DISK_SAFE_CLEANUP, DISK_WARN_GIB };
 export function checkDiskSpace(statfs = statfsSync, path = homedir(), vmFreeGib, runtime = "container") {
     const disk = evaluateDisk({ statfs, path, vmFreeGib, runtime });
     if (disk.level === "unknown") {
-        return { name: DISK_SPACE_CHECK, didPass: true, isSkipped: true, message: disk.message };
+        return { name: DISK_SPACE_CHECK, didPass: null, isSkipped: true, message: disk.message };
     }
     if (disk.level === "fail") {
         return { name: DISK_SPACE_CHECK, didPass: false, message: disk.message, fix: disk.fix };

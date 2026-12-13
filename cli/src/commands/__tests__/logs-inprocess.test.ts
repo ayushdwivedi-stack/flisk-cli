@@ -31,6 +31,10 @@ const nativeRuntime = vi.hoisted(() => ({
   readNativeLogLines: vi.fn((): NativeLogLine[] => []),
   readNativeRunState: vi.fn((): NativeRunState | null => null),
   recordedNativeServiceNames: vi.fn((): string[] => []),
+  nativeRunIdsByService: vi.fn(
+    (_root: string, services: readonly string[]): Map<string, string[]> =>
+      new Map(services.map((name) => [name, ["1", "2"]])),
+  ),
 }));
 const orchestration = vi.hoisted(() => ({
   isTiltfileOrchestration: vi.fn<(projectRoot: string) => boolean>(() => false),
@@ -214,7 +218,7 @@ describe("flisk logs (in-process)", () => {
         {
           tail: 50,
           sinceMs: undefined,
-          run: undefined,
+          run: "current",
         },
       );
       expect(tilt.isTiltAvailable).not.toHaveBeenCalled();
@@ -285,6 +289,53 @@ describe("flisk logs (in-process)", () => {
       expect(run.stdout).not.toContain("in the last");
     });
 
+    it("says local processes have no build step for --source build, instead of that the service may not have started (#626)", async () => {
+      nativeRuntime.readNativeLogLines.mockReturnValue([]);
+
+      const run = await runLogs(["--json", "--service", "api", "--source", "build"]);
+      const envelope = parseEnvelope(run.stdout);
+
+      expect(run.status).toBe(2);
+      expect(envelope.errors[0]).toMatchObject({ code: "BUILD_LOGS_UNAVAILABLE" });
+      expect(envelope.errors[0]?.message).toContain("local-process services have no build step");
+      expect(envelope.errors[0]?.message).not.toContain("may not have started");
+      expect(tilt.runTilt).not.toHaveBeenCalled();
+    });
+
+    it("rejects --port with exit 2 in a local-process project in both text and JSON modes (#625)", async () => {
+      const jsonRun = await runLogs(["--json", "--port", "9999"]);
+      const envelope = parseEnvelope(jsonRun.stdout);
+
+      expect(jsonRun.status).toBe(2);
+      expect(envelope.errors[0]).toMatchObject({ code: "USAGE" });
+      expect(envelope.errors[0]?.message).toContain("Docker/Tilt");
+      expect(envelope.errors[0]?.message).toContain("local processes");
+      expect(nativeRuntime.readNativeLogLines).not.toHaveBeenCalled();
+      expect(tilt.runTilt).not.toHaveBeenCalled();
+
+      const textRun = await runLogs(["--port", "9999"]);
+      expect(textRun.status).toBe(2);
+      expect(textRun.stderr).toContain(
+        "--port applies to Docker/Tilt projects; this project runs local processes",
+      );
+      expect(tilt.runTilt).not.toHaveBeenCalled();
+    });
+
+    it("ignores ambient TILT_PORT when --port is omitted in a local-process project (#625)", async () => {
+      const prevTiltPort = process.env.TILT_PORT;
+      process.env.TILT_PORT = "10359";
+      nativeRuntime.readNativeLogLines.mockReturnValue([line("api", "ready")]);
+      try {
+        const run = await runLogs([]);
+        expect(run.status).toBeUndefined();
+        expect(run.stdout).toBe("api | ready\n");
+        expect(tilt.runTilt).not.toHaveBeenCalled();
+      } finally {
+        if (prevTiltPort === undefined) delete process.env.TILT_PORT;
+        else process.env.TILT_PORT = prevTiltPort;
+      }
+    });
+
     it("rejects a service the project does not declare with UNKNOWN_SERVICE and exit 2", async () => {
       const run = await runLogs(["--json", "--service", "apii"]);
       const envelope = parseEnvelope(run.stdout);
@@ -312,6 +363,7 @@ describe("flisk logs (in-process)", () => {
       expect(nativeRuntime.readNativeLogLines).toHaveBeenCalledWith("/project", ["broken-svc"], {
         tail: 200,
         sinceMs: undefined,
+        run: "current",
       });
       expect(tilt.runTilt).not.toHaveBeenCalled();
     });
@@ -424,7 +476,7 @@ describe("flisk logs (in-process)", () => {
       expect(nativeRuntime.readNativeLogLines).toHaveBeenCalledWith("/project", ["frontend"], {
         tail: 200,
         sinceMs: 300_000,
-        run: undefined,
+        run: "current",
       });
     });
 
@@ -450,6 +502,34 @@ describe("flisk logs (in-process)", () => {
         sinceMs: undefined,
         run: "previous",
       });
+    });
+
+    it("rejects a numeric --run id that no selected service recorded, naming the runs that exist", async () => {
+      const result = await runLogs(["--json", "--service", "api", "--run", "999"]);
+      const envelope = parseEnvelope(result.stdout);
+
+      expect(result.status).toBe(1);
+      expect(envelope.errors[0]?.code).toBe("UNKNOWN_RUN");
+      expect(envelope.errors[0]?.message).toBe(
+        'No run "999" for api; runs: api: 1 (previous), 2 (current)',
+      );
+      expect(nativeRuntime.readNativeLogLines).not.toHaveBeenCalled();
+    });
+
+    it("labels current and previous against each service's own runs", async () => {
+      nativeRuntime.nativeRunIdsByService.mockReturnValue(
+        new Map([
+          ["api", ["1", "2"]],
+          ["frontend", ["1", "2", "3"]],
+        ]),
+      );
+
+      const result = await runLogs(["--json", "--service", "api", "frontend", "--run", "999"]);
+      const envelope = parseEnvelope(result.stdout);
+
+      expect(envelope.errors[0]?.message).toBe(
+        'No run "999" for api, frontend; runs: api: 1 (previous), 2 (current); frontend: 1, 2 (previous), 3 (current)',
+      );
     });
 
     it("rejects a --run value that is not current, previous or a run id", async () => {
@@ -479,6 +559,27 @@ describe("flisk logs (in-process)", () => {
         unhealthy: [],
         nextCursor: 0,
         truncated: false,
+      });
+      expect(nativeRuntime.readNativeLogLines).not.toHaveBeenCalled();
+    });
+
+    it("--unhealthy does not claim all services are healthy when another service is stopped (#578)", async () => {
+      nativeRuntime.nativeServiceStates.mockReturnValue({
+        api: { status: "ready" },
+        frontend: { status: "stopped" },
+      });
+
+      const textRun = await runLogs(["--unhealthy"]);
+      expect(textRun.status).toBeUndefined();
+      expect(textRun.stdout).not.toContain("All services are healthy");
+      expect(textRun.stdout).toContain("frontend");
+      expect(textRun.stdout).toContain("stopped");
+
+      const jsonRun = await runLogs(["--json", "--unhealthy"]);
+      expect(parseEnvelope(jsonRun.stdout).data).toMatchObject({
+        lines: [],
+        unhealthy: [],
+        stopped: ["frontend"],
       });
       expect(nativeRuntime.readNativeLogLines).not.toHaveBeenCalled();
     });
@@ -540,6 +641,7 @@ describe("flisk logs (in-process)", () => {
       expect(nativeRuntime.readNativeLogLines).toHaveBeenCalledWith("/project", ["frontend"], {
         tail: 200,
         sinceMs: undefined,
+        run: "current",
       });
     });
 
@@ -602,6 +704,25 @@ describe("flisk logs (in-process)", () => {
 
       expect(run.status).toBe(2);
       expect(parseEnvelope(run.stdout).errors[0]).toMatchObject({ code: "USAGE" });
+      expect(nativeRuntime.readNativeLogLines).not.toHaveBeenCalled();
+    });
+
+    it("reports an out-of-range --after cursor separately from non-integer cursors", async () => {
+      const outOfRange = await runLogs(["--json", "--after", "9999999999999999"]);
+      const outOfRangeError = parseEnvelope(outOfRange.stdout).errors[0];
+
+      expect(outOfRange.status).toBe(2);
+      expect(outOfRangeError).toMatchObject({ code: "USAGE" });
+      expect(outOfRangeError?.message).toContain("out of range");
+      expect(outOfRangeError?.message).toContain("9007199254740991");
+      expect(nativeRuntime.readNativeLogLines).not.toHaveBeenCalled();
+
+      const negative = await runLogs(["--json", "--after", "-1"]);
+      const negativeError = parseEnvelope(negative.stdout).errors[0];
+
+      expect(negative.status).toBe(2);
+      expect(negativeError).toMatchObject({ code: "USAGE" });
+      expect(negativeError?.message).toContain("non-negative integer");
       expect(nativeRuntime.readNativeLogLines).not.toHaveBeenCalled();
     });
   });

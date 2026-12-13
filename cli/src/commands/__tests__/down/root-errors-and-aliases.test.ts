@@ -117,7 +117,7 @@ describe("flisk down root errors and confirmation aliases", () => {
       expect(output).toContain("Would run: tilt down");
       expect(buildTiltDownArgs).not.toHaveBeenCalled();
       expect(runTiltMock).not.toHaveBeenCalled();
-      expect(getContainerRuntimeStatusMock).toHaveBeenCalledTimes(1);
+      expect(getContainerRuntimeStatusMock).not.toHaveBeenCalled();
       expect(isTiltAvailableMock).toHaveBeenCalledTimes(1);
     } finally {
       process.chdir(originalCwd);

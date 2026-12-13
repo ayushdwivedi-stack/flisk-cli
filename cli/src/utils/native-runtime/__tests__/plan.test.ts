@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { delimiter } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTempDir, makeResource } from "../../../test-support/index.js";
 import {
@@ -29,6 +29,20 @@ const basePlan = (over: Partial<NativeServicePlan> = {}): NativeServicePlan => (
 });
 
 describe("plan cluster interface", () => {
+  it("ignores a legacy worker port unless the local worker sets an explicit probe", () => {
+    const root = createTempDir();
+    const mkWorker = (name: string, healthCheckPath?: string) =>
+      makeResource(name, "worker", { command: "node worker.js", port: 6000, healthCheckPath });
+    const result = planNativeRun([mkWorker("jobs"), mkWorker("monitored", "/health")], {}, root);
+    expect(result.errors).toEqual([]);
+    expect(result.services[0]).toMatchObject({
+      port: undefined,
+      url: undefined,
+      healthUrl: undefined,
+    });
+    expect(result.services[1]).toMatchObject({ port: 6000, healthUrl: localUrl(6000, "/health") });
+  });
+
   it("exports the plan surface", () => {
     for (const fn of [
       dependencyWaves,
@@ -155,6 +169,29 @@ describe("planNativeRun", () => {
     expect(migrate?.env.FLISK_OUTPUT).toContain("migrate");
   });
 
+  it("gives a local service the provides of each dependsOn service, below its own env and params", () => {
+    const plan = planNativeRun(
+      [
+        makeResource("mysql", "bring-your-own", {
+          image: "mysql:8.4",
+          port: 3306,
+          provides: { MYSQL_URL: "mysql://root:flisk@mysql:3306/app", SHARED: "from provider" },
+        }),
+        makeResource("api", "backend", {
+          command: "node s.js",
+          port: 4100,
+          dependsOn: ["mysql"],
+          env: { SHARED: "from env" },
+        }),
+      ],
+      {},
+    );
+    expect(plan.errors).toEqual([]);
+    const api = plan.services.find((s) => s.name === "api");
+    expect(api?.env.MYSQL_URL).toBe("mysql://root:flisk@mysql:3306/app");
+    expect(api?.env.SHARED).toBe("from env");
+  });
+
   it("passes params to a command service literally, below env and the generated values", () => {
     const plan = planNativeRun(
       [
@@ -272,6 +309,41 @@ describe("findMissingPrograms", () => {
         () => JSON.stringify({ scripts: { dev: "bun run --watch src/index.ts" } }),
       ),
     ).toEqual([{ name: "shop-api", program: "bun", script: "dev" }]);
+  });
+});
+
+describe("findMissingPrograms and node_modules/.bin (#474)", () => {
+  const bunOnly = (program: string) => (program === "bun" ? "/usr/bin/bun" : null);
+  const plan = basePlan({ name: "web", cwd: "/p/web", command: "bun run dev" });
+  const pkg = () => JSON.stringify({ scripts: { dev: "vite" }, devDependencies: { vite: "1" } });
+  const having = (...paths: string[]) => {
+    const present = new Set(paths.map((path) => join(path)));
+    return (path: string) => present.has(path);
+  };
+
+  it("finds a script program installed in the service directory or a parent", () => {
+    for (const bin of ["/p/web/node_modules/.bin/vite", "/p/node_modules/.bin/vite"]) {
+      expect(findMissingPrograms([plan], bunOnly, having(bin), pkg)).toEqual([]);
+    }
+  });
+
+  it("says to install dependencies when the service has none installed", () => {
+    expect(findMissingPrograms([plan], bunOnly, having(), pkg)).toEqual([
+      { name: "web", program: "vite", script: "dev", install: "bun install" },
+    ]);
+  });
+
+  it("still reports a program that is neither local nor on PATH", () => {
+    expect(findMissingPrograms([plan], bunOnly, having("/p/web/node_modules"), pkg)).toEqual([
+      { name: "web", program: "vite", script: "dev" },
+    ]);
+  });
+
+  it("does not look in node_modules for the service command itself", () => {
+    const direct = basePlan({ name: "web", cwd: "/p/web", command: "vite" });
+    expect(
+      findMissingPrograms([direct], bunOnly, having("/p/web/node_modules/.bin/vite"), pkg),
+    ).toEqual([{ name: "web", program: "vite" }]);
   });
 });
 

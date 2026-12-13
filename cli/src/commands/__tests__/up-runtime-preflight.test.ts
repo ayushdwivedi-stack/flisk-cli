@@ -76,6 +76,7 @@ function errorOutput(): string {
 }
 
 beforeEach(() => {
+  vi.stubEnv("FLISK_ALLOW_NATIVE_WINDOWS", "1");
   projectRoot = createTempProject({});
   mocks.findProjectRoot.mockReturnValue(projectRoot);
   mocks.checkDockerRuntime.mockResolvedValue({
@@ -91,7 +92,7 @@ beforeEach(() => {
   });
   mocks.checkDockerVersions.mockResolvedValue({
     name: "Docker Versions",
-    didPass: true,
+    didPass: null,
     isSkipped: true,
     message: "Could not read Docker Engine/Compose versions - skipped version check",
   });
@@ -113,6 +114,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   exitSpy.mockRestore();
   errorSpy.mockRestore();
   rmSync(projectRoot, { recursive: true, force: true });
@@ -130,7 +132,8 @@ describe("flisk up readiness gate", () => {
     // still exits 1, but later, with "Could not find project root" - a
     // different failure that this assertion would not accept.
     const output = errorOutput();
-    expect(output).toContain("Cold start blocked");
+    expect(output).toMatch(/^Docker daemon is not running\. Flisk cannot start containers\./);
+    expect(output).not.toContain("Bun/Prisma/NATS");
     expect(output).toContain("FAIL docker");
   });
 
@@ -140,7 +143,7 @@ describe("flisk up readiness gate", () => {
     );
 
     const output = errorOutput();
-    expect(output).toContain("Cold start blocked");
+    expect(output).toContain("Flisk cannot start containers.");
     expect(output).toContain("FAIL docker  Docker daemon is not running");
     expect(output).toContain(
       "Start Docker Desktop, OrbStack, Colima, or Kiri, then retry: flisk doctor",

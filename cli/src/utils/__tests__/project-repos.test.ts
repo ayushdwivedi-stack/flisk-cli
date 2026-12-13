@@ -670,7 +670,7 @@ describe("project-repos utility", () => {
   describe("checkProjectRepos (doctor integration)", () => {
     it("returns skipped when no repos configured", async () => {
       const res = await checkProjectRepos(tempDir, []);
-      expect(res.didPass).toBe(true);
+      expect(res.didPass).toBe(null);
       expect(res.isSkipped).toBe(true);
     });
 

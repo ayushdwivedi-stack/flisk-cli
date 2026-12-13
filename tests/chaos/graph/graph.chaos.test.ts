@@ -117,6 +117,8 @@ describe.skipIf(!hasTilt)("dependsOn graph chaos", () => {
         numRuns: RUNS,
         seed: SEED,
       });
+      // The survey only reports, but it must have run every sampled sequence for the report to mean anything.
+      expect(sequences).toHaveLength(RUNS);
       for (const [index, sequence] of sequences.entries()) {
         const run = new ChaosRun(workspace, `survey${index}`, INITIAL, STRICT);
         for (const step of sequence) {

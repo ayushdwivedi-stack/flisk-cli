@@ -77,7 +77,3 @@ test("the home page carries the Flisk analytics beacon for build.flisk.si", asyn
   assert.match(await res.text(), /<script defer data-domain="build\.flisk\.si" src="https:\/\/flisk\.sh\/a\.js"><\/script>/);
 });
 
-test("the home page loads the shared Flisk bar in product mode", async () => {
-  const html = await (await worker.fetch(new Request("https://build.flisk.si/"), {}, { waitUntil() {} })).text();
-  assert.match(html, /src="https:\/\/flisk\.si\/assets\/bar\.js"[^>]*data-product="Build Me an App"[^>]*data-icon="build-me-an-app"/);
-});

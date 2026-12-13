@@ -16,7 +16,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Command, type Option } from "commander";
-import { createRootProgram } from "../program-root.js";
+import { createRootProgram, standardizeCommandHelp } from "../program-root.js";
 import {
   addResourceListHint,
   attachNoPositionalHint,
@@ -189,5 +189,6 @@ export function createSpecProgram(specs: readonly CommandSpec[], run: RunRealCom
   for (const spec of specs) {
     program.addCommand(buildCommand(spec, run));
   }
+  standardizeCommandHelp(program);
   return program;
 }

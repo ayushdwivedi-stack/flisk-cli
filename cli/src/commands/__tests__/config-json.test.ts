@@ -27,6 +27,25 @@ const verifyProject = (name: string) => ({
 const runVerify = (projectRoot: string) =>
   runFlisk(["config", "verify", "--json"], { cwd: projectRoot });
 
+/** A project whose shop stack holds the given frontends, keyed by resource name. */
+const projectWithFrontends = (
+  name: string,
+  frontends: Record<string, { port: number; basePath: string }>,
+): string => {
+  const manifest = { appType: "frontend", type: "frontend", dependsOn: [] };
+  return createTempProject({
+    projectJson: verifyProject(name),
+    stacks: {
+      shop: Object.fromEntries(
+        Object.entries(frontends).map(([key, frontend]) => [
+          key,
+          { ...manifest, appName: key, ...frontend },
+        ]),
+      ),
+    },
+  });
+};
+
 // Each case spawns the built CLI. Under the parallel suite and a loaded machine that exceeds 20-30s, so the budget is 120s.
 describe("flisk config verify --json", () => {
   it("prints one JSON report and exits 1 for drift without Commander diagnostics", () => {
@@ -111,13 +130,16 @@ describe("flisk config verify --json", () => {
 
     const result = runVerify(projectRoot);
 
-    // A malformed project.json is the person's to fix, so it is a FliskError (exit 1) and not an INTERNAL crash (#5546).
     expect(result.status).toBe(1);
     expect(parseEnvelope(result.stdout)).toMatchObject({
       schemaVersion: 1,
       data: null,
       errors: [
-        { code: "COMMAND_FAILED", suggestions: expect.arrayContaining([expect.any(String)]) },
+        {
+          code: "CONFIG_INVALID",
+          message: expect.stringContaining("Could not parse project.json at"),
+          suggestions: expect.arrayContaining([expect.any(String)]),
+        },
       ],
     });
     expect(result.stderr).toContain("JSON");
@@ -194,6 +216,34 @@ describe("flisk config verify --json", () => {
     );
   }, 120_000);
 
+  it("reports two frontends on one base path in a hand-edited project (#272)", () => {
+    const projectRoot = projectWithFrontends("verify-base-paths", {
+      web: { port: 3000, basePath: "/shop" },
+      web4: { port: 3001, basePath: "/shop/" },
+    });
+
+    const result = runVerify(projectRoot);
+
+    expect(result.status).toBe(1);
+    const report = parseEnvelope(result.stdout);
+    expect(report.data.valid).toBe(false);
+    expect(report.data.errors).toContainEqual(
+      expect.stringMatching(/base path used by more than one frontend:\n {4}\/shop: web, web4/),
+    );
+  }, 120_000);
+
+  it("warns, without failing, about a catch-all / next to other frontends (#272)", () => {
+    const projectRoot = projectWithFrontends("verify-catch-all", {
+      web: { port: 3000, basePath: "/shop" },
+      web2: { port: 3001, basePath: "/" },
+    });
+
+    const report = parseEnvelope(runVerify(projectRoot).stdout);
+
+    expect(report.data.errors).not.toContainEqual(expect.stringContaining("base path"));
+    expect(report.data.warnings).toContainEqual(expect.stringContaining("catch-all"));
+  }, 120_000);
+
   it("reports a port flisk up refuses and warns about two backends on one port", () => {
     const backend = { appType: "backend", type: "backend", dependsOn: [] };
     const projectRoot = createTempProject({
@@ -221,6 +271,40 @@ describe("flisk config verify --json", () => {
       expect.stringMatching(/port 4000: (billing, orders|orders, billing)/),
     );
   }, 120_000);
+
+  it.each([true, false])(
+    "reports a dependsOn naming no service, whether the database capability is on or off (#339)",
+    (databaseCap) => {
+      const backend = { appType: "backend", type: "backend", dependsOn: [] };
+      const projectRoot = createTempProject({
+        projectJson: {
+          ...verifyProject("verify-unknown-depends-on"),
+          ...(databaseCap ? {} : { capabilities: { database: false } }),
+        },
+        stacks: {
+          shop: {
+            db: { ...backend, port: 5432 },
+            web: { ...backend, port: 4000, dependsOn: [{ name: "ghost" }] },
+          },
+        },
+      });
+
+      const result = runVerify(projectRoot);
+
+      expect(result.status).toBe(1);
+      const report = parseEnvelope(result.stdout);
+      expect(report.data.valid).toBe(false);
+      const ghostErrors = report.data.errors.filter((error: string) =>
+        /no service named ghost/.test(error),
+      );
+      expect(ghostErrors).toHaveLength(1);
+      expect(ghostErrors[0]).toContain('dependsOn "ghost": no service named ghost');
+      expect(ghostErrors[0]).toContain("Change each name to one of:");
+      expect(ghostErrors[0]).toContain("db");
+      expect(ghostErrors[0]).toContain("web");
+    },
+    120_000,
+  );
 
   it("reports a Dockerfile port mismatch in --json, naming the resource and both ports", () => {
     const backend = { appType: "backend", type: "backend", healthCheckPath: "/health", port: 4011 };

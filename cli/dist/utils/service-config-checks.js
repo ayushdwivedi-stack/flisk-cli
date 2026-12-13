@@ -3,11 +3,13 @@
 // Re-export hub for the service-config checks; the checks live in concept
 // modules under service-config-checks/ so callers keep importing this file.
 // dependsOn shape and dependency cycles
-export { checkCircularDependencies, checkDependsOnShape, } from "./service-config-checks/dependencies.js";
+export { checkCircularDependencies, checkDependsOnShape, checkUnknownDependsOn, } from "./service-config-checks/dependencies.js";
 // Custom dockerfile existence
 export { checkCustomDockerfiles } from "./service-config-checks/dockerfiles.js";
 // ${VAR} references in service.json env with no default and no value
 export { unsetEnvReferences, unsetEnvWarning, } from "./service-config-checks/env-refs.js";
+// featuresEnabled entries the CLI does not know
+export { checkUnknownFeatures } from "./service-config-checks/features.js";
 // service.json field validation
 export { checkServiceFields } from "./service-config-checks/fields.js";
 // The up-front service config gate

@@ -144,10 +144,26 @@ describe("mcp server", () => {
     expect(await callTool("hinted")).toMatchObject({
       isError: true,
       content: [{ text: "name is required\n- Pass a name\n- Or omit it" }],
+      structuredContent: {
+        schemaVersion: 1,
+        data: null,
+        errors: [
+          {
+            code: "COMMAND_FAILED",
+            message: "name is required",
+            suggestions: ["Pass a name", "Or omit it"],
+          },
+        ],
+      },
     });
     expect(await callTool("bare")).toMatchObject({
       isError: true,
       content: [{ text: "no hints" }],
+      structuredContent: {
+        schemaVersion: 1,
+        data: null,
+        errors: [{ code: "COMMAND_FAILED", message: "no hints", suggestions: [] }],
+      },
     });
   });
   it("rejects an unknown tool, non-object arguments, and unknown methods", async () => {

@@ -22,10 +22,11 @@ import {
   readDistributionFile,
   writeKit,
 } from "../utils/distribution.js";
-import { errorFactories, FliskError, runCommand } from "../utils/errors.js";
+import { errorFactories, FliskError, NoResourcesError, runCommand } from "../utils/errors.js";
 import { formatCount } from "../utils/formatting.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { addProjectOption } from "../utils/project-resolution.js";
 import { discoverResourcesFromRoot } from "../utils/services.js";
 
 function projectRootOrThrow(): string {
@@ -58,17 +59,29 @@ const boardCommand = new Command("board")
     "Print the Zachman board: six perspectives (Planner to User) by six questions, each cell read from service.json or distribution.json",
   )
   .option("--json", "Output the board as a versioned JSON envelope", false)
+  .addHelpText("after", "\nExamples:\n  flisk distribute board\n  flisk distribute board --json")
   .action(async (options: { json?: boolean }) => {
+    let isMissingDistribution = false;
     await run(Boolean(options.json), async () => {
       const root = projectRootOrThrow();
-      const board = buildBoard(discoverResourcesFromRoot(root), readDistribution(root));
+      const dist = readDistribution(root);
+      isMissingDistribution = !dist;
+      const board = buildBoard(discoverResourcesFromRoot(root), dist);
       if (options.json) {
         console.log(JSON.stringify(createMachineEnvelope({ board })));
         return;
       }
       console.log(formatBoard(board));
     });
+    // After the board is printed, fail like `distribute status` does without distribution.json.
+    if (isMissingDistribution) process.exit(1);
   });
+
+function displayKitPath(root: string, file: string, slash = false): string {
+  const rel = path.relative(root, file);
+  const out = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : file;
+  return slash ? out.split(path.sep).join("/") : out;
+}
 
 const kitCommand = new Command("kit")
   .description(
@@ -103,16 +116,17 @@ const kitCommand = new Command("kit")
         const outDir = path.resolve(options.out ?? path.join(root, "distribution", resource.name));
         const didExist = kit.files.some((file) => fs.existsSync(path.join(outDir, file.path)));
         if (options.json) {
+          const reportPath = (file: string) => displayKitPath(root, file, true);
           if (options.dryRun) {
             console.log(
               JSON.stringify(
                 createMachineEnvelope({
                   resource: resource.name,
-                  outDir: path.relative(root, outDir) || outDir,
+                  outDir: reportPath(outDir),
                   didExist,
                   writtenFiles: [],
                   plannedFiles: kit.files.map((file) => ({
-                    path: path.relative(root, path.join(outDir, file.path)) || file.path,
+                    path: reportPath(path.join(outDir, file.path)),
                     content: file.content,
                   })),
                   warnings: kit.warnings,
@@ -125,9 +139,9 @@ const kitCommand = new Command("kit")
               JSON.stringify(
                 createMachineEnvelope({
                   resource: resource.name,
-                  outDir: path.relative(root, outDir) || outDir,
+                  outDir: reportPath(outDir),
                   didExist,
-                  writtenFiles: written.map((file) => path.relative(root, file) || file),
+                  writtenFiles: written.map(reportPath),
                   plannedFiles: [],
                   warnings: kit.warnings,
                 }),
@@ -145,8 +159,11 @@ const kitCommand = new Command("kit")
           }
         } else {
           const written = writeKit(kit, outDir, Boolean(options.force));
+          const didRequestAbsolutePath = options.out !== undefined && path.isAbsolute(options.out);
           console.log(`Wrote the listing kit for ${resource.name}:`);
-          for (const file of written) console.log(`  ${path.relative(root, file) || file}`);
+          for (const file of written) {
+            console.log(`  ${didRequestAbsolutePath ? file : displayKitPath(root, file)}`);
+          }
           console.log(
             "Nothing was submitted. Fill in the REPLACE-ME parts, then submit each listing by hand.",
           );
@@ -186,7 +203,9 @@ interface StatusOptions {
 }
 
 const statusSubcommand = new Command("status")
-  .description(`Print the channel grid from ${DISTRIBUTION_FILE}`)
+  .description(
+    `Print the channel grid from ${DISTRIBUTION_FILE}; exits 1 on an unknown channel id or status value`,
+  )
   .option("--json", "Output the grid as a versioned JSON envelope", false)
   .option("--init", `Write an empty ${DISTRIBUTION_FILE} for the project's resources`, false)
   .option(
@@ -243,6 +262,11 @@ const statusSubcommand = new Command("status")
           resetting || !existing
             ? createInitialDistribution(resources)
             : mergeDistribution(existing, resources);
+        if (Object.keys(initial.apps).length === 0) {
+          throw new NoResourcesError("No resources to distribute.", [
+            "Create a resource with: flisk resource <name>",
+          ]);
+        }
         if (options.dryRun) {
           if (options.json) {
             console.log(
@@ -278,10 +302,18 @@ const statusSubcommand = new Command("status")
         }
         return;
       }
-      const dist = readDistribution(root);
+      const dist = readDistributionFile(root);
       if (!dist) {
         throw new FliskError(`No ${DISTRIBUTION_FILE} in ${root}`, [
           "Run flisk distribute status --init to create one",
+        ]);
+      }
+      // An unknown channel id fails like an unknown status does, so a CI step that runs
+      // `flisk distribute status` catches a typo in either field (#550).
+      const unknownChannels = distributionWarnings(dist);
+      if (unknownChannels.length > 0) {
+        throw new FliskError(unknownChannels.join("\n"), [
+          "Fix the channel id in distribution.json, or remove the entry",
         ]);
       }
       const grid = buildStatusGrid(dist, discoverResourcesFromRoot(root));
@@ -297,7 +329,7 @@ const statusSubcommand = new Command("status")
     `\nExamples:\n  flisk distribute status --init --dry-run\n  flisk distribute status --init --merge\n  flisk distribute status --init --reset`,
   );
 
-export const distributeCommand = new Command("distribute")
+export const distributeCommand = addProjectOption(new Command("distribute"), "distribute")
   .description(
     "How an app gets to its users: board, listing kit and channel status (local files only)",
   )

@@ -15,6 +15,16 @@ export interface ImportPlannedWrite {
   action: "create" | "exists-kept" | "overwrite";
 }
 
+/** The plan's `healthcheck:` line: the command carried into `healthCheck`, or `disabled` for `healthcheck: false`. */
+export interface ImportPlannedHealthCheck {
+  command?: string[];
+  interval?: number;
+  timeout?: number;
+  retries?: number;
+  startPeriod?: number;
+  disabled?: boolean;
+}
+
 /** One service in the plan, with the decisions the importer made on it. */
 export interface ImportPlannedService {
   name: string;
@@ -31,6 +41,8 @@ export interface ImportPlannedService {
   healthCheckPath?: string;
   /** True when the importer assumed the health path instead of reading one from Compose. */
   healthCheckAssumed?: boolean;
+  /** The Compose healthcheck carried into `healthCheck`, when the plan prints one (#593). */
+  healthCheck?: ImportPlannedHealthCheck;
   dependsOn: string[];
   /** The service.json the plan writes or keeps; absent when the service was rejected. */
   write?: ImportPlannedWrite;
@@ -50,12 +62,15 @@ export interface ImportPlanSkip {
   processes?: string[];
 }
 
+const RESOLVED_ANCHORS_NOTE = /uses YAML anchors\/aliases; values were read after resolution/i;
+
 /** The plan the importer printed: its services, its skipped sources and the files it will write. */
 export interface ImportPlan {
   services: ImportPlannedService[];
   skipped: ImportPlanSkip[];
   /** Every path the plan writes: .flisk/project.json plus each created or overwritten service.json. */
   planned: string[];
+  notes?: string[];
 }
 
 // `  api  (service, api/)`: two leading spaces, the name, then the kind and an optional directory.
@@ -109,6 +124,63 @@ function parseWrite(value: string): ImportPlannedWrite | undefined {
   return action === undefined ? undefined : { path, action };
 }
 
+function parseHealthcheck(value: string): ImportPlannedHealthCheck | undefined {
+  if (value === "false") return { disabled: true };
+  if (!value.startsWith("[")) return undefined;
+  // The command prints as a JSON array; find its end past brackets inside quoted strings.
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let end = -1;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value.charAt(i);
+    if (escaped) {
+      escaped = false;
+    } else if (ch === "\\" && inString) {
+      escaped = true;
+    } else if (ch === '"') {
+      inString = !inString;
+    } else if (!inString && ch === "[") {
+      depth += 1;
+    } else if (!inString && ch === "]") {
+      depth -= 1;
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  if (end < 0) return undefined;
+  let command: unknown;
+  try {
+    command = JSON.parse(value.slice(0, end + 1));
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(command) || !command.every((part) => typeof part === "string"))
+    return undefined;
+  const healthCheck: ImportPlannedHealthCheck = { command: command as string[] };
+  const timing = /^\((.*)\)$/.exec(value.slice(end + 1).trim());
+  if (timing?.[1]) {
+    for (const part of timing[1].split(", ")) {
+      const seconds = /^(interval|timeout|start period) ([0-9]+(?:\.[0-9]+)?)s$/.exec(part);
+      const retries = /^retries ([0-9]+)$/.exec(part);
+      if (seconds?.[1] && seconds[2]) {
+        const key =
+          seconds[1] === "interval"
+            ? "interval"
+            : seconds[1] === "timeout"
+              ? "timeout"
+              : "startPeriod";
+        healthCheck[key] = Number(seconds[2]);
+      } else if (retries?.[1]) {
+        healthCheck.retries = Number(retries[1]);
+      }
+    }
+  }
+  return healthCheck;
+}
+
 function setHealth(service: ImportPlannedService, value: string): void {
   if (value.endsWith(" (assumed)")) {
     service.healthCheckPath = value.slice(0, -" (assumed)".length);
@@ -136,6 +208,10 @@ const SERVICE_FIELDS: Record<string, (service: ImportPlannedService, value: stri
     if (proxy !== undefined) service.proxy = proxy;
   },
   health: (service, value) => setHealth(service, value),
+  healthcheck: (service, value) => {
+    const healthCheck = parseHealthcheck(value);
+    if (healthCheck) service.healthCheck = healthCheck;
+  },
   depends: (service, value) => {
     service.dependsOn = value.split(", ");
   },
@@ -153,6 +229,7 @@ export function parseImportPlan(stdout: string): ImportPlan {
   const services: ImportPlannedService[] = [];
   const skipped: ImportPlanSkip[] = [];
   const planned: string[] = [];
+  const notes: string[] = [];
   const rejected: { name: string; reason: string }[] = [];
   let current: ImportPlannedService | undefined;
   let inSkips = false;
@@ -170,7 +247,13 @@ export function parseImportPlan(stdout: string): ImportPlan {
       current = undefined;
     } else if (inSkips) {
       const skip = SKIP_LINE.exec(line);
-      if (skip) skipped.push({ source: skip[1], detector: skip[2], reason: skip[3] });
+      if (skip) {
+        if (RESOLVED_ANCHORS_NOTE.test(skip[3])) {
+          notes.push(`${skip[1]} [${skip[2]}]: ${skip[3]}`);
+        } else {
+          skipped.push({ source: skip[1], detector: skip[2], reason: skip[3] });
+        }
+      }
     } else if (notWritten) {
       rejected.push({ name: notWritten[1], reason: notWritten[2] });
       current = undefined;
@@ -201,5 +284,5 @@ export function parseImportPlan(stdout: string): ImportPlan {
       planned.push(service.write.path);
     }
   }
-  return { services, skipped, planned };
+  return { services, skipped, planned, ...(notes.length > 0 ? { notes } : {}) };
 }

@@ -41,9 +41,10 @@ export const SKILLS_SOURCE = "cli/templates/agent-skills";
 const GENERATOR = "scripts/agent-plugin.mjs";
 const DOCS_URL = "https://github.com/flisk-sh/flisk-cli/blob/main/docs/";
 
+// No version here: every manifest takes package.json's, so each release ships the plugin under the Flisk version
+// it came with. A fixed "1.0.0" made every build look the same to the plugin directories, the refused ones included.
 export const PLUGIN = {
   name: "flisk",
-  version: "1.0.0",
   description:
     "Flisk App Builder. Tell your AI what app you want (an online shop, a website, a booking app, an AI helper) and it builds the whole app and runs it on your own computer with one command.",
   author: { name: "Flisk", url: "https://flisk.sh" },
@@ -347,18 +348,24 @@ export function skillNames(root) {
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+/** The Flisk version in the root package.json, which the release workflow bumps. */
+export function packageVersion(root) {
+  return JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version;
+}
+
 /** Every generated file: a repo-relative path and its contents. */
 export function plan(root) {
   const files = [];
   const add = (rel, contents) => files.push({ rel, contents });
   const inPlugin = (rel) => `${PLUGIN_DIR}/${rel}`;
   const owner = { name: PLUGIN.author.name, url: PLUGIN.author.url };
+  const plugin = { name: PLUGIN.name, version: packageVersion(root), ...PLUGIN };
 
   add(
     inPlugin("plugin.json"),
     json({
       $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-      ...PLUGIN,
+      ...plugin,
       extensions: { "com.openai": { interface: OPENAI_INTERFACE } },
     }),
   );
@@ -370,17 +377,17 @@ export function plan(root) {
     }),
   );
   add(inPlugin(".mcp.json"), json({ mcpServers: { flisk: SERVER } }));
-  add(inPlugin(".claude-plugin/plugin.json"), json({ ...PLUGIN, hooks: "./hooks/hooks.json" }));
+  add(inPlugin(".claude-plugin/plugin.json"), json({ ...plugin, hooks: "./hooks/hooks.json" }));
   add(inPlugin("hooks/hooks.json"), json(PLUGIN_HOOKS));
   add(inPlugin("hooks/flisk-generated-guard.mjs"), PLUGIN_GENERATED_GUARD);
   add(inPlugin("hooks/flisk-config-verify.mjs"), PLUGIN_CONFIG_VERIFY);
   add(inPlugin("agents/flisk-verifier.md"), PLUGIN_VERIFIER_AGENT);
   add(
     inPlugin(".codex-plugin/plugin.json"),
-    json({ ...PLUGIN, skills: "./skills/", mcpServers: "./.mcp.json", interface: OPENAI_INTERFACE }),
+    json({ ...plugin, skills: "./skills/", mcpServers: "./.mcp.json", interface: OPENAI_INTERFACE }),
   );
-  add(inPlugin(".cursor-plugin/plugin.json"), json({ ...PLUGIN, logo: "assets/logo.svg" }));
-  add(`${CLAUDE_PLUGIN_DIR}/.claude-plugin/plugin.json`, json({ ...PLUGIN, ...CLAUDE_LISTING }));
+  add(inPlugin(".cursor-plugin/plugin.json"), json({ ...plugin, logo: "assets/logo.svg" }));
+  add(`${CLAUDE_PLUGIN_DIR}/.claude-plugin/plugin.json`, json({ ...plugin, ...CLAUDE_LISTING }));
   for (const name of skillNames(root)) {
     const source = absoluteDocLinks(readFileSync(path.join(root, SKILLS_SOURCE, name, "SKILL.md"), "utf8"));
     add(inPlugin(`skills/${name}/SKILL.md`), source);
@@ -420,7 +427,7 @@ export function plan(root) {
     "gemini-extension.json",
     json({
       name: PLUGIN.name,
-      version: "1.0.0",
+      version: plugin.version,
       description: PLUGIN.description,
       contextFileName: "gemini/GEMINI.md",
       mcpServers: { flisk: SERVER },
@@ -497,7 +504,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     openaiZip(root, zip);
     console.log(`Wrote ${zip}`);
   } else if (registry) {
-    const version = flag("--version") ?? JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version;
+    const version = flag("--version") ?? packageVersion(root);
     writeFileSync(registry, json(mcpRegistryServer(version)));
     console.log(`Wrote ${registry} for ${MCP_REGISTRY_NAME}@${version}`);
   } else if (args.includes("--check")) {

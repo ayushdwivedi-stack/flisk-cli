@@ -22,3 +22,29 @@ export declare function ensureGeneratedSecrets(projectRoot: string, resources: D
     env?: NodeJS.ProcessEnv;
     dryRun?: boolean;
 }): string[];
+/**
+ * Tightens a `.env` that was written wider than 0600 to 0600. The importer runs in its own
+ * package and writes the `.env` it builds from Compose environment values as 0644 (#120), so
+ * `flisk import` tightens the file after a successful run instead. Returns true when the mode
+ * was changed; a missing file or one already at 0600 (or tighter) is left alone.
+ */
+export declare function tightenEnvFileMode(projectRoot: string, envFilePath?: string): boolean;
+/**
+ * Secures the `.env` before the importer runs (#120): an existing file wider than 0600 is
+ * tightened to 0600, and a missing file is created empty at 0600, so the secret values the
+ * importer appends are never readable at 0644 — not in the window between the write and the
+ * post-run tighten, and not when the import is interrupted. The importer itself writes with
+ * `writeFileSync` and no mode, which keeps an existing file's mode, so a pre-secured file stays
+ * 0600 whatever the importer does. Returns whether the file was created by this call, so the
+ * caller can remove it again when the import wrote nothing to it; null when the directory does
+ * not exist (nothing to secure).
+ */
+export declare function secureEnvFileForImport(projectRoot: string, envFilePath?: string): {
+    created: boolean;
+} | null;
+/**
+ * Removes a `.env` that is still empty, so a pre-secured file does not linger when the import
+ * wrote no environment values to it. Returns true when a file was removed; a missing file or
+ * one with any content is left alone.
+ */
+export declare function discardEmptyEnvFile(projectRoot: string, envFilePath?: string): boolean;

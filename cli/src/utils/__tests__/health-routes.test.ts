@@ -156,7 +156,7 @@ describe("checkHealthRoutes", () => {
     const invalidPath = join(root, "nonexistent-dir-for-doctor");
     const result = checkHealthRoutes(invalidPath);
     expect(result.isSkipped).toBe(true);
-    expect(result.didPass).toBe(true);
+    expect(result.didPass).toBe(null);
     expect(result.message).toContain("Could not read services");
   });
 

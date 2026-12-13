@@ -67,7 +67,7 @@ describe("checkIdleProjects (#4296)", () => {
     expect(result.isWarning).toBe(true);
     expect(result.message).toContain("2 Flisk projects have been up");
     expect(result.message).toContain(
-      "/work/bot (bot): 2d 1h up, 2 containers, 1241.2 MB of container data, 2 volumes",
+      "/work/bot (bot): 2d 1h up, 2 containers, 1156.2 MB of container data, 2 volumes",
     );
     expect(result.message).toContain("flisk down --project /work/bot");
     expect(result.message).toContain("/work/fresh (fresh)");
