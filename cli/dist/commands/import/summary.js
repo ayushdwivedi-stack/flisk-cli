@@ -476,7 +476,7 @@ export function composeIncludeTargets(composeText) {
 }
 /** Returns any `include:` targets in the root Compose file that do not exist on disk. */
 export function missingComposeIncludeTargets(dir, exists = existsSync, readFile = (path) => existsSync(path) ? readFileSync(path, "utf-8") : null) {
-    const candidates = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
+    const candidates = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
     const missing = [];
     for (const file of candidates) {
         const text = readFile(join(dir, file));
@@ -639,7 +639,7 @@ export function parseComposeBuildSpecs(composeText) {
 }
 /** Returns error messages for any `build.target` stage that does not exist in its Dockerfile. */
 export function missingBuildTargetErrors(dir, readFile = (path) => existsSync(path) ? readFileSync(path, "utf-8") : null) {
-    const candidates = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
+    const candidates = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
     const errors = [];
     for (const file of candidates) {
         const compose = readFile(join(dir, file));

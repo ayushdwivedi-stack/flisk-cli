@@ -5,6 +5,7 @@ import chalk from "chalk";
 import { CLOUD_AGENT_DOCKER_FIX, cloudAgentHostMessage, DEVCONTAINER_DOCKER_FIX, detectHost, isCloudAgentHost, isContainerHost, } from "../../utils/agent-host.js";
 import { isDatabaseCapabilityEnabled, isGatewayEnabled, reportedCapabilities, } from "../../utils/capabilities.js";
 import { CONTAINER_RUNTIME_CHECK } from "../../utils/constants.js";
+import { createDoctorSourceScan } from "../../utils/doctor/source-scan.js";
 import { hasFailedActions } from "../../utils/doctor-fix.js";
 import { createDoctorProbeEnvironment, } from "../../utils/doctor-probe-cache.js";
 import { createDoctorProgress } from "../../utils/doctor-progress.js";
@@ -177,6 +178,7 @@ export async function runDoctor(options) {
         cachedExec,
         manifestTypoNotes,
         probeEnv,
+        sourceScan: createDoctorSourceScan(),
         dockerProbeTimeout,
         diskRuntime,
         execSync,

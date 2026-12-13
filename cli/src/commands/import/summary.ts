@@ -511,7 +511,7 @@ export function missingComposeIncludeTargets(
   readFile: (path: string) => string | null = (path) =>
     existsSync(path) ? readFileSync(path, "utf-8") : null,
 ): string[] {
-  const candidates = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
+  const candidates = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
   const missing: string[] = [];
   for (const file of candidates) {
     const text = readFile(join(dir, file));
@@ -682,7 +682,7 @@ export function missingBuildTargetErrors(
   readFile: (path: string) => string | null = (path) =>
     existsSync(path) ? readFileSync(path, "utf-8") : null,
 ): string[] {
-  const candidates = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
+  const candidates = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
   const errors: string[] = [];
   for (const file of candidates) {
     const compose = readFile(join(dir, file));
