@@ -18,7 +18,7 @@ function workflowScript() {
 const labels = (...names) => ({ nodes: names.map((name) => ({ name })) });
 
 // Runs the workflow script for one merged PR and returns the comments it posts, keyed by number.
-async function run({ issueLabels = [], priorIssueLabels = null, claimTemplate = null, cardExists = false }) {
+async function run({ issueLabels = [], priorIssueLabels = null, claimTemplate = null, cardExists = false, thankedBefore = false }) {
   const AsyncFunction = (async () => {}).constructor;
   const posted = {};
   const pr = {
@@ -34,7 +34,11 @@ async function run({ issueLabels = [], priorIssueLabels = null, claimTemplate = 
     : [];
   const github = {
     graphql: async (query) =>
-      query.includes("search(")
+      query.includes("comments(")
+        ? { search: { nodes: thankedBefore
+            ? [{ comments: { nodes: [{ author: { login: "github-actions" }, body: "<!-- flisk:contributor-merged -->" }] } }]
+            : [] } }
+        : query.includes("search(")
         ? { search: { nodes: [{ number: 50, closingIssuesReferences: { nodes: [] } }, ...prior] } }
         : {
             repository: {
@@ -91,12 +95,11 @@ async function run({ issueLabels = [], priorIssueLabels = null, claimTemplate = 
 }
 
 describe("contributor merged comments", () => {
-  it("posts the full note on the fixed issue, not a short one", async () => {
+  it("posts the full note once, on the PR only", async () => {
     const posted = await run({ issueLabels: ["rank: 7 kyu"] });
-    const issue = posted[7];
-    assert.match(issue, /## ✅ Fixed by #50\. Thank you @NewComer! 💜/);
+    const issue = posted[50];
+    assert.equal(posted[7], undefined);
     assert.match(issue, /This is your first merged PR here/);
-    assert.match(issue, /Merged into `main` as 0fd0fb1/);
     assert.match(issue, /🥋 You cleared a \*\*7 kyu\*\* issue\. That sets your starting rank: \*\*7 kyu\*\*/);
     assert.match(issue, /### 🏅 Your Hall of Fame badge/);
     assert.match(issue, /### 🎁 Your Founding Contributor badge in 3 steps/);
@@ -108,7 +111,7 @@ describe("contributor merged comments", () => {
 
   it("fills the claim steps from the template in flisk-sh/.github", async () => {
     const template = "<!-- notes for editors -->\n### {{badgeName}}\n\n[star]({{repoUrl}}) [follow]({{orgUrl}}) {{seatsLine}} {{unknown}}";
-    const issue = (await run({ issueLabels: ["rank: 7 kyu"], claimTemplate: template }))[7];
+    const issue = (await run({ issueLabels: ["rank: 7 kyu"], claimTemplate: template }))[50];
     assert.match(issue, /### Founding Contributor\n\n\[star\]\(https:\/\/github\.com\/flisk-sh\/flisk\) \[follow\]\(https:\/\/github\.com\/flisk-sh\) First 100 only\. 100 left\. {{unknown}}/);
     assert.doesNotMatch(issue, /notes for editors/);
     assert.doesNotMatch(issue, /Done!/);
@@ -123,7 +126,7 @@ describe("contributor merged comments", () => {
 
   it("counts an issue with no rank label as 8 kyu", async () => {
     const posted = await run({ issueLabels: ["good first issue"] });
-    for (const body of [posted[50], posted[7]]) {
+    for (const body of [posted[50]]) {
       assert.match(body, /🥋 You cleared an \*\*8 kyu\*\* issue\. That sets your starting rank: \*\*8 kyu\*\*/);
       assert.match(body, /Next up: \[open 7 kyu issues\]/);
     }
@@ -131,14 +134,14 @@ describe("contributor merged comments", () => {
 
   it("counts an earlier unranked issue as 8 kyu, so a 7 kyu fix is a rank up", async () => {
     const posted = await run({ issueLabels: ["rank: 7 kyu"], priorIssueLabels: ["documentation"] });
-    assert.match(posted[7], /\*\*Rank up!\*\* Your highest rank goes from 8 kyu to \*\*7 kyu\*\*/);
+    assert.match(posted[50], /\*\*Rank up!\*\* Your highest rank goes from 8 kyu to \*\*7 kyu\*\*/);
   });
 
   it("links the badge page and shows the card once the page exists", async () => {
     const posted = await run({ issueLabels: ["rank: 7 kyu"], cardExists: true });
     const page = "https://badges.flisk.si/newcomer-4242/";
     assert.deepEqual(posted.fetched[0], { url: `${page}card.svg`, method: "HEAD" });
-    for (const body of [posted[50], posted[7]]) {
+    for (const body of [posted[50]]) {
       assert.match(body, /### 🪪 Your badge page/);
       assert.ok(body.includes(`[![NewComer on Flisk badges](${page}card.svg)](${page})`));
       assert.ok(body.includes(`[Your page](${page}) shows your level`));
@@ -153,5 +156,10 @@ describe("contributor merged comments", () => {
       assert.match(body, /It appears within 30 minutes of this merge\./);
       assert.doesNotMatch(body, /card\.svg/);
     }
+  });
+
+  it("stays quiet for a person who was already thanked", async () => {
+    const posted = await run({ issueLabels: ["rank: 7 kyu"], thankedBefore: true });
+    assert.equal(posted[50], undefined);
   });
 });
