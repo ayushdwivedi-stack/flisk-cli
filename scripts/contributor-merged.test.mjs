@@ -18,7 +18,7 @@ function workflowScript() {
 const labels = (...names) => ({ nodes: names.map((name) => ({ name })) });
 
 // Runs the workflow script for one merged PR and returns the comments it posts, keyed by number.
-async function run({ issueLabels = [], priorIssueLabels = null, claimTemplate = null, cardExists = false, thankedBefore = false }) {
+async function run({ issueLabels = [], priorIssueLabels = null, claimTemplate = null, cardExists = false, thankedBefore = false, registry = [] }) {
   const AsyncFunction = (async () => {}).constructor;
   const posted = {};
   const pr = {
@@ -49,7 +49,8 @@ async function run({ issueLabels = [], priorIssueLabels = null, claimTemplate = 
               },
             },
           },
-    paginate: async () => [],
+    paginate: async (_route, params) =>
+      params?.labels === "community" ? registry.filter((i) => params.state === "all" || i.state === params.state) : [],
     rest: {
       issues: {
         listForRepo: () => {},
@@ -161,5 +162,14 @@ describe("contributor merged comments", () => {
   it("stays quiet for a person who was already thanked", async () => {
     const posted = await run({ issueLabels: ["rank: 7 kyu"], thankedBefore: true });
     assert.equal(posted[50], undefined);
+  });
+
+  it("counts claimed seats from a closed registry issue", async () => {
+    const registry = [{
+      state: "closed",
+      body: '<!-- flisk:founding-registry -->\n<!-- flisk:founding-data [{"n":1},{"n":2}] -->',
+    }];
+    const body = (await run({ issueLabels: ["rank: 7 kyu"], registry }))[50];
+    assert.match(body, /First 100 only\. 98 left\./);
   });
 });
