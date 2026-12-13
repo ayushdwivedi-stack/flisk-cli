@@ -90,7 +90,7 @@ jobs:
               let seatsLeft = null;
               try {
                 const community = await retry(() => github.paginate(github.rest.issues.listForRepo,
-                  { owner, repo, state: 'open', labels: 'community', per_page: 100 }));
+                  { owner, repo, state: 'all', labels: 'community', per_page: 100 }));
                 const registry = community.find((i) => i.body && i.body.includes('<!-- flisk:founding-registry -->'));
                 const data = /<!-- flisk:founding-data (.*?) -->/s.exec(registry?.body ?? '');
                 seatsLeft = Math.max(SEATS - (data ? JSON.parse(data[1]).length : 0), 0);
