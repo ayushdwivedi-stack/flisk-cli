@@ -59,16 +59,6 @@ jobs:
                 return false;
               }
               const MARK_PR = '<!-- flisk:contributor-merged -->';
-              // Written to this person before, on this PR or an earlier one: stay quiet.
-              const earlier = await retry(() => github.graphql(
-                `query($q:String!){search(query:$q,type:ISSUE,first:100){nodes{... on PullRequest{
-                   comments(first:50){nodes{body author{login}}}}}}}`,
-                { q: `repo:${owner}/${repo} is:pr is:merged author:${author} sort:updated-desc` }));
-              if (earlier.search.nodes.some((n) => n.comments?.nodes.some(
-                (c) => c.author?.login === 'github-actions' && c.body.includes(MARK_PR)))) {
-                core.info(`Skipping #${pr.number}: ${author} already has a thank-you.`);
-                return false;
-              }
               const base = `https://github.com/${owner}/${repo}`;
               const discordInvite = 'https://discord.gg/qMu5Xn8Kaq';
               // Shields reads `-` as a separator, so button text must not contain one.
@@ -113,13 +103,38 @@ jobs:
                 { o: owner, r: repo, n: pr.number });
               const issues = linked.repository.pullRequest.closingIssuesReferences.nodes;
 
-              // How many PRs this person has had merged here, counting this one.
+              // How many PRs this person has had merged across the org, counting this one.
               // The search index can lag the merge by a few seconds, so add this PR if it is missing.
               const found = (await retry(() => github.rest.search.issuesAndPullRequests({
-                q: `repo:${owner}/${repo} is:pr is:merged author:${author}`,
+                q: `org:${owner} is:pr is:merged author:${author}`,
                 sort: 'updated', order: 'desc', per_page: 5,
               }))).data;
-              const mergedCount = found.total_count + (found.items.some((i) => i.number === pr.number) ? 0 : 1);
+              const mergedCount = found.total_count + (found.items.some((i) => i.number === pr.number
+                && i.repository_url.endsWith(`/${owner}/${repo}`)) ? 0 : 1);
+
+              // One thank-you per person, plus one at each big rank. Comment search misses new
+              // comments, so read the comments on the person's merged PRs instead.
+              const BIG_RANKS = [100, 250, 500, 1000];
+              const marked = (c) => c.author?.login === 'github-actions' && c.body.includes(MARK_PR);
+              const own = await github.paginate(github.rest.issues.listComments,
+                { owner, repo, issue_number: pr.number, per_page: 100 });
+              if (own.some((c) => c.body && c.body.includes(MARK_PR))) return false;
+              if (!BIG_RANKS.includes(mergedCount)) {
+                let after = null;
+                for (let page = 0; page < 10; page++) {
+                  const { search } = await retry(() => github.graphql(
+                    `query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){
+                       pageInfo{hasNextPage endCursor}
+                       nodes{... on PullRequest{comments(first:30){nodes{body author{login}}}}}}}`,
+                    { q: `org:${owner} is:pr is:merged author:${author}`, after }));
+                  if (search.nodes.some((n) => n.comments?.nodes.some(marked))) {
+                    core.info(`Skipping #${pr.number}: ${author} already has a thank-you.`);
+                    return false;
+                  }
+                  if (!search.pageInfo?.hasNextPage) break;
+                  after = search.pageInfo.endCursor;
+                }
+              }
 
               // Pick up to three open, unclaimed issues to try next: same area first, then anything at their level.
               const labelNames = new Set([
@@ -180,7 +195,7 @@ jobs:
               const fixed = issues.map((i) => `#${i.number}`).join(', ');
               const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]}`;
               const MILESTONES = {
-                1: 'This is your first merged PR here. Welcome to Flisk! 💜',
+                1: 'This is your first merged PR in Flisk. Welcome! 💜',
                 2: 'Your 2nd merged PR. Coming back for a second one means a lot. 💜',
                 3: 'Your 3rd merged PR. You now know this codebase well enough that we will point you at medium-difficulty issues. 🌱',
                 5: 'Your 5th merged PR. That makes you a regular contributor, and we are glad to have you. 🌟',
@@ -191,9 +206,12 @@ jobs:
                 50: 'Your 50th merged PR! This is a rare milestone. We would like to invite you to become a maintainer: a maintainer will reach out. 👑',
                 80: 'Your 80th merged PR. Few projects are lucky enough to have a contributor like you. Thank you. 🏆',
                 100: 'Your 100th merged PR! 🎉🎉🎉 An extraordinary contribution to Flisk. Thank you, truly. 💯',
+                250: 'Your 250th merged PR! You are now **Flisk Mythic**. 🔮',
+                500: 'Your 500th merged PR! You are now **Flisk Titan**. 🗿',
+                1000: 'Your 1000th merged PR! You are now **Flisk Immortal**. 🌌',
               };
               const milestone = MILESTONES[mergedCount]
-                || `That is your ${ordinal(mergedCount)} merged PR here. We really appreciate you coming back. 💜`;
+                || `That is your ${ordinal(mergedCount)} merged PR in Flisk. We really appreciate you coming back. 💜`;
               // Everything below the opening lines.
               // Kept short on purpose: the Discord perks come first, the rest is one line each.
               const lines = [];
