@@ -14,7 +14,7 @@ import { nativeWindowsImportNotice } from "../../utils/native-windows.js";
 import { packageRunnerError } from "../../utils/npx-invocation.js";
 import { findProjectRoot, getPackageVersion } from "../../utils/paths.js";
 import { syncImportedBuildContexts } from "./build-contexts.js";
-import { syncImportedEnvPlaceholders, unresolvedEnvPlaceholderFindings, } from "./env-interpolation.js";
+import { skippedSecretPlaceholderFindings, syncImportedEnvPlaceholders, unresolvedEnvPlaceholderFindings, } from "./env-interpolation.js";
 import { buildForwardedImportArgs, importInvocation, TILTFILE_IMPORTER } from "./invocation.js";
 import { generateImportedMasterConfigs } from "./master-configs.js";
 import { parseImportPlan } from "./plan.js";
@@ -171,9 +171,14 @@ export function runImport(args, spawnFn = spawn, getVersionFn = getPackageVersio
                     // strip the dangling build fields from the service.json files it wrote.
                     syncImportedBuildContexts(services, dir);
                     const envSync = syncImportedEnvPlaceholders(services, dir);
+                    if (envSync.skippedSecrets.length > 0) {
+                        for (const entry of envSync.skippedSecrets) {
+                            console.warn(`Note: ${entry.service}: secret placeholder(s) ${entry.variables.map((v) => `\${${v}}`).join(", ")} in ${entry.path} kept as .env reference(s) (not written to service.json)`);
+                        }
+                    }
                     if (envSync.unresolved.length > 0) {
                         for (const entry of envSync.unresolved) {
-                            console.warn(`Warning: ${entry.service}: unresolved placeholder(s) ${entry.variables.map((v) => `\${${v}}`).join(", ")} in ${entry.path} (not set in .env or environment)`);
+                            console.warn(`Warning: ${entry.service}: unresolved placeholder(s) ${entry.variables.map((v) => `\${${v}}`).join(", ")} in ${entry.path} (not set in .env)`);
                         }
                     }
                     // The importer writes the .env it builds from Compose environment values as 0644
@@ -521,12 +526,13 @@ export async function executeImport(args, options = {}, commandName = "flisk imp
                 syncImportedPortRanges(report.services, report.dir, importedFiles(run.stdout));
                 syncImportedBuildContexts(report.services, report.dir);
                 const envSync = syncImportedEnvPlaceholders(report.services, report.dir);
-                if (envSync.unresolved.length > 0) {
-                    const findings = unresolvedEnvPlaceholderFindings(envSync.unresolved);
+                if (envSync.unresolved.length > 0 || envSync.skippedSecrets.length > 0) {
+                    const unresolvedFindings = unresolvedEnvPlaceholderFindings(envSync.unresolved);
+                    const secretFindings = skippedSecretPlaceholderFindings(envSync.skippedSecrets);
                     report.coverage = {
-                        dropped: [...(report.coverage?.dropped ?? []), ...findings],
+                        dropped: [...(report.coverage?.dropped ?? []), ...unresolvedFindings],
                         approximated: report.coverage?.approximated ?? [],
-                        byDesign: report.coverage?.byDesign ?? [],
+                        byDesign: [...(report.coverage?.byDesign ?? []), ...secretFindings],
                     };
                 }
                 // The importer writes the .env it builds from Compose environment values as 0644

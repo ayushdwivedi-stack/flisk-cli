@@ -18,9 +18,11 @@ export {
 } from "./import/build-contexts.js";
 export {
   interpolateComposeVars,
+  isSecretEnvName,
   loadImportEnv,
   parseDotEnv,
   resolveManifestPlaceholders,
+  skippedSecretPlaceholderFindings,
   syncImportedEnvPlaceholders,
   unresolvedEnvPlaceholderFindings,
 } from "./import/env-interpolation.js";

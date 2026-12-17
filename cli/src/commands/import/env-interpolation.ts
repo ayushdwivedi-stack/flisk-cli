@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
+import { parseEnv } from "../../utils/env-validator.js";
 import { isPlainObject } from "../../utils/is-plain-object.js";
 import type { ImportPlannedWrite } from "./plan.js";
 import type { CoverageFinding } from "./summary.js";
@@ -25,65 +26,76 @@ export interface UnresolvedImportEnv {
 export interface SyncEnvPlaceholdersResult {
   repaired: string[];
   unresolved: UnresolvedImportEnv[];
+  skippedSecrets: UnresolvedImportEnv[];
 }
 
 // Matches `$$` (escaped dollar in Compose) or `${VAR}`, `${VAR:-default}`, `${VAR-default}`.
 const COMPOSE_VAR_PATTERN = /\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|-)([^}]*))?\}/g;
+const SECRET_VAR_PATTERN = /(?:PASSWORD|PASSWD|TOKEN|SECRET|KEY|CREDENTIAL|PASSPHRASE|PRIVATE)/i;
 
-/** Parses a `.env` file into key-value pairs, matching Compose's basic `.env` rules. */
-export function parseDotEnv(content: string): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const rawLine of content.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const withoutExport = trimmed.startsWith("export ") ? trimmed.slice(7).trimStart() : trimmed;
-    const eq = withoutExport.indexOf("=");
-    if (eq <= 0) continue;
-    const key = withoutExport.slice(0, eq).trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-    let value = withoutExport.slice(eq + 1).trim();
-    if (value.startsWith('"') || value.startsWith("'")) {
-      const quote = value[0];
-      const close = value.indexOf(quote, 1);
-      if (close >= 0) value = value.slice(1, close);
-    } else {
-      const comment = value.search(/\s#/);
-      if (comment >= 0) value = value.slice(0, comment).trimEnd();
-    }
-    result[key] = value;
-  }
-  return result;
+/** Returns true when an env key or variable name looks like a secret that must stay in `.env`. */
+export function isSecretEnvName(name: string): boolean {
+  return SECRET_VAR_PATTERN.test(name);
 }
 
-/** Loads `.env` from `dir` (if present) and merges `processEnv` on top, matching Compose precedence. */
-export function loadImportEnv(
-  dir: string,
-  options: { readFile?: ReadImportFile; processEnv?: NodeJS.ProcessEnv } = {},
-): Record<string, string | undefined> {
-  const readFile = options.readFile ?? defaultReadFile;
-  const dotEnvPath = join(dir, ".env");
-  const dotEnvContent = readFile(dotEnvPath);
-  const fromDotEnv = dotEnvContent ? parseDotEnv(dotEnvContent) : {};
-  const processEnv = options.processEnv ?? process.env;
-  return { ...fromDotEnv, ...processEnv };
+/** Parses a `.env` file into key-value pairs using Flisk's Compose-compatible `.env` parser. */
+export function parseDotEnv(content: string): Record<string, string> {
+  return Object.fromEntries(parseEnv(content));
 }
 
 /**
- * Interpolates `${VAR}`, `${VAR:-default}`, and `${VAR-default}` in `input` using `env`.
- * Escaped `$$` is preserved as `$`. Any variable missing from `env` without a default stays
- * as its literal `${VAR}` placeholder and is recorded in `unresolved`.
+ * Loads `.env` from `dir` (if present). Never reads `process.env`, so the importing user's
+ * shell environment is not baked into committed `service.json` files.
+ */
+export function loadImportEnv(
+  dir: string,
+  options: { readFile?: ReadImportFile } = {},
+): Record<string, string> {
+  const readFile = options.readFile ?? defaultReadFile;
+  const dotEnvPath = join(dir, ".env");
+  const dotEnvContent = readFile(dotEnvPath);
+  return dotEnvContent ? parseDotEnv(dotEnvContent) : {};
+}
+
+/**
+ * Interpolates `${VAR}`, `${VAR:-default}`, and `${VAR-default}` in `input` using `env` (from `.env`).
+ * Escaped `$$` is preserved as `$$` so downstream Compose/runtime handling and validation do not
+ * mistake it for a live placeholder. Secret-looking placeholders are left untouched so their values
+ * stay in `.env` and are recorded in `skippedSecrets` when `.env` defines them (or `unresolved`
+ * when missing without a default).
  */
 export function interpolateComposeVars(
   input: string,
   env: Record<string, string | undefined>,
-): { value: string; unresolved: string[] } {
+  options: { forceSecret?: boolean } = {},
+): { value: string; unresolved: string[]; skippedSecrets: string[] } {
   const unresolved: string[] = [];
-  const seen = new Set<string>();
+  const skippedSecrets: string[] = [];
+  const seenUnresolved = new Set<string>();
+  const seenSecrets = new Set<string>();
+  const recordUnresolved = (name: string) => {
+    if (!seenUnresolved.has(name)) {
+      seenUnresolved.add(name);
+      unresolved.push(name);
+    }
+  };
+  const recordSecret = (name: string) => {
+    if (!seenSecrets.has(name)) {
+      seenSecrets.add(name);
+      skippedSecrets.push(name);
+    }
+  };
+
   const value = input.replace(
     COMPOSE_VAR_PATTERN,
     (match, name: string | undefined, op: string | undefined, fallback: string | undefined) => {
-      if (!name) return "$";
+      if (!name) return "$$";
       const envVal = env[name];
+      if (options.forceSecret || isSecretEnvName(name)) {
+        if (envVal !== undefined || op !== undefined) recordSecret(name);
+        else recordUnresolved(name);
+        return match;
+      }
       if (op === ":-") {
         if (envVal !== undefined && envVal !== "") return envVal;
         return fallback ?? "";
@@ -93,47 +105,53 @@ export function interpolateComposeVars(
         return fallback ?? "";
       }
       if (envVal !== undefined) return envVal;
-      if (!seen.has(name)) {
-        seen.add(name);
-        unresolved.push(name);
-      }
+      recordUnresolved(name);
       return match;
     },
   );
-  return { value, unresolved };
+  return { value, unresolved, skippedSecrets };
 }
 
 const INTERPOLATED_MANIFEST_KEYS = new Set(["image", "env", "command", "args"]);
+const INTERPOLATED_CONTAINER_KEYS = new Set(["command", "entrypoint"]);
 
-/** Recursively resolves `${VAR}` placeholders in a parsed `service.json` manifest. */
+/** Recursively resolves non-secret `${VAR}` placeholders in a parsed `service.json` manifest. */
 export function resolveManifestPlaceholders(
   manifest: unknown,
   env: Record<string, string | undefined>,
-): { resolved: unknown; unresolved: string[]; changed: boolean } {
+): { resolved: unknown; unresolved: string[]; skippedSecrets: string[]; changed: boolean } {
   const unresolved: string[] = [];
-  const seen = new Set<string>();
+  const skippedSecrets: string[] = [];
+  const seenUnresolved = new Set<string>();
+  const seenSecrets = new Set<string>();
   let changed = false;
 
-  const visit = (node: unknown): unknown => {
+  const visit = (node: unknown, forceSecret = false): unknown => {
     if (typeof node === "string") {
       if (!node.includes("$")) return node;
-      const res = interpolateComposeVars(node, env);
+      const res = interpolateComposeVars(node, env, { forceSecret });
       for (const name of res.unresolved) {
-        if (!seen.has(name)) {
-          seen.add(name);
+        if (!seenUnresolved.has(name)) {
+          seenUnresolved.add(name);
           unresolved.push(name);
+        }
+      }
+      for (const name of res.skippedSecrets) {
+        if (!seenSecrets.has(name)) {
+          seenSecrets.add(name);
+          skippedSecrets.push(name);
         }
       }
       if (res.value !== node) changed = true;
       return res.value;
     }
     if (Array.isArray(node)) {
-      return node.map(visit);
+      return node.map((item) => visit(item, forceSecret));
     }
     if (isPlainObject(node)) {
       const out: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(node)) {
-        out[k] = visit(v);
+        out[k] = visit(v, forceSecret);
       }
       return out;
     }
@@ -141,19 +159,46 @@ export function resolveManifestPlaceholders(
   };
 
   if (!isPlainObject(manifest)) {
-    return { resolved: manifest, unresolved, changed };
+    return { resolved: manifest, unresolved, skippedSecrets, changed };
   }
   const resolved: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(manifest)) {
-    resolved[k] = INTERPOLATED_MANIFEST_KEYS.has(k) ? visit(v) : v;
+    if (k === "env" && isPlainObject(v)) {
+      const envOut: Record<string, unknown> = {};
+      for (const [envKey, envVal] of Object.entries(v)) {
+        envOut[envKey] = visit(envVal, isSecretEnvName(envKey));
+      }
+      resolved[k] = envOut;
+    } else if (k === "container" && isPlainObject(v)) {
+      const containerOut: Record<string, unknown> = {};
+      for (const [ck, cv] of Object.entries(v)) {
+        containerOut[ck] = INTERPOLATED_CONTAINER_KEYS.has(ck) ? visit(cv) : cv;
+      }
+      resolved[k] = containerOut;
+    } else {
+      resolved[k] = INTERPOLATED_MANIFEST_KEYS.has(k) ? visit(v) : v;
+    }
   }
-  return { resolved, unresolved, changed };
+  return { resolved, unresolved, skippedSecrets, changed };
+}
+
+function resolveWritePath(
+  writePath: string,
+  dir: string,
+  readFile: ReadImportFile,
+): { targetPath: string; content: string | null } {
+  const direct = readFile(writePath);
+  if (direct !== null || isAbsolute(writePath)) {
+    return { targetPath: writePath, content: direct };
+  }
+  const joined = join(dir, writePath);
+  return { targetPath: joined, content: readFile(joined) };
 }
 
 /**
- * Resolves `${VAR}` and `${VAR:-default}` placeholders in imported `service.json` files using
- * `.env` in `dir` and the current environment (#589). Files kept as-is (`exists-kept`) are
- * left untouched.
+ * Resolves non-secret `${VAR}` and `${VAR:-default}` placeholders in imported `service.json` files
+ * using `.env` in `dir` (#589). Files kept as-is (`exists-kept`) are left untouched. Secret-looking
+ * placeholders stay as `${VAR}` references so secrets remain in `.env`.
  */
 export function syncImportedEnvPlaceholders(
   services: PlannedServiceEnvWrite[],
@@ -161,20 +206,20 @@ export function syncImportedEnvPlaceholders(
   options: {
     readFile?: ReadImportFile;
     writeFile?: (path: string, content: string) => void;
-    processEnv?: NodeJS.ProcessEnv;
   } = {},
 ): SyncEnvPlaceholdersResult {
   const readFile = options.readFile ?? defaultReadFile;
   const writeFile = options.writeFile ?? ((path, content) => writeFileSync(path, content, "utf-8"));
-  const env = loadImportEnv(dir, { readFile, processEnv: options.processEnv });
+  const env = loadImportEnv(dir, { readFile });
   const repaired: string[] = [];
   const unresolved: UnresolvedImportEnv[] = [];
+  const skippedSecrets: UnresolvedImportEnv[] = [];
 
   for (const planned of services) {
     const writePath = planned.write?.path;
     if (!writePath || planned.write?.action === "exists-kept") continue;
     try {
-      const content = readFile(writePath);
+      const { targetPath, content } = resolveWritePath(writePath, dir, readFile);
       if (!content) continue;
       const manifest: unknown = JSON.parse(content);
       if (!isPlainObject(manifest)) continue;
@@ -186,26 +231,46 @@ export function syncImportedEnvPlaceholders(
           variables: result.unresolved,
         });
       }
+      if (result.skippedSecrets.length > 0) {
+        skippedSecrets.push({
+          service: planned.name,
+          path: writePath,
+          variables: result.skippedSecrets,
+        });
+      }
       if (!result.changed) continue;
-      writeFile(writePath, `${JSON.stringify(result.resolved, null, 2)}\n`);
+      writeFile(targetPath, `${JSON.stringify(result.resolved, null, 2)}\n`);
       repaired.push(writePath);
     } catch {
       // Best-effort post-processing; ignore unreadable or invalid JSON files.
     }
   }
 
-  return { repaired, unresolved };
+  return { repaired, unresolved, skippedSecrets };
 }
 
 /**
  * Returns coverage findings for any `${VAR}` placeholders that remain unresolved in written
- * `service.json` files after `.env` and environment interpolation.
+ * `service.json` files after `.env` interpolation.
  */
 export function unresolvedEnvPlaceholderFindings(
   unresolved: UnresolvedImportEnv[],
 ): CoverageFinding[] {
   return unresolved.map((entry) => ({
-    label: `${entry.service}: unresolved placeholder(s) ${entry.variables.map((v) => `\${${v}}`).join(", ")} (not set in .env or environment)`,
+    label: `${entry.service}: unresolved placeholder(s) ${entry.variables.map((v) => `\${${v}}`).join(", ")} (not set in .env)`,
+    anchor: "cov-env-interpolation",
+  }));
+}
+
+/**
+ * Returns coverage findings for secret-looking placeholders that were kept as `${VAR}` references
+ * instead of copying their `.env` values into `service.json`.
+ */
+export function skippedSecretPlaceholderFindings(
+  skippedSecrets: UnresolvedImportEnv[],
+): CoverageFinding[] {
+  return skippedSecrets.map((entry) => ({
+    label: `${entry.service}: secret placeholder(s) ${entry.variables.map((v) => `\${${v}}`).join(", ")} kept as .env reference(s) (not written to service.json)`,
     anchor: "cov-env-interpolation",
   }));
 }

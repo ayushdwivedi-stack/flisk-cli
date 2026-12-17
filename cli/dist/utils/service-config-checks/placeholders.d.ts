@@ -1,7 +1,8 @@
 import type { CheckResult, DiscoveredResource } from "../../types/index.js";
 /**
  * Flags literal `${VAR}` / `${VAR:-default}` placeholders left in `service.json` or `job.json`
- * after import (#589), so `flisk config verify` and `flisk up` fail instead of silently
- * passing an uninterpolated image or env value to Docker.
+ * (`image`, `command`, `args`, `container.command`, `container.entrypoint`) when the referenced
+ * variable is not set in `.env` or `secrets.generate` (#589). Escaped `$$` literals and `env`
+ * references (handled by `unsetEnvReferences`) are preserved.
  */
-export declare function checkUnresolvedPlaceholders(projectRoot?: string, resources?: DiscoveredResource[]): CheckResult;
+export declare function checkUnresolvedPlaceholders(projectRoot?: string, resources?: DiscoveredResource[], env?: NodeJS.ProcessEnv): CheckResult;
