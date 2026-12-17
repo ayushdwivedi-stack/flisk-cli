@@ -16,6 +16,14 @@ export {
   missingBuildContextFindings,
   syncImportedBuildContexts,
 } from "./import/build-contexts.js";
+export {
+  interpolateComposeVars,
+  loadImportEnv,
+  parseDotEnv,
+  resolveManifestPlaceholders,
+  syncImportedEnvPlaceholders,
+  unresolvedEnvPlaceholderFindings,
+} from "./import/env-interpolation.js";
 // Invocation contract: the pinned flisk-import package and the CLI flag bridge to it.
 export {
   buildForwardedImportArgs,

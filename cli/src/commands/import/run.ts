@@ -20,6 +20,10 @@ import { nativeWindowsImportNotice } from "../../utils/native-windows.js";
 import { packageRunnerError } from "../../utils/npx-invocation.js";
 import { findProjectRoot, getPackageVersion } from "../../utils/paths.js";
 import { syncImportedBuildContexts } from "./build-contexts.js";
+import {
+  syncImportedEnvPlaceholders,
+  unresolvedEnvPlaceholderFindings,
+} from "./env-interpolation.js";
 import { buildForwardedImportArgs, importInvocation, TILTFILE_IMPORTER } from "./invocation.js";
 import { generateImportedMasterConfigs } from "./master-configs.js";
 import { type ImportPlannedService, type ImportPlanSkip, parseImportPlan } from "./plan.js";
@@ -193,6 +197,14 @@ export function runImport(
           // A build context the importer claimed with a Dockerfile that is not on disk (#184):
           // strip the dangling build fields from the service.json files it wrote.
           syncImportedBuildContexts(services, dir);
+          const envSync = syncImportedEnvPlaceholders(services, dir);
+          if (envSync.unresolved.length > 0) {
+            for (const entry of envSync.unresolved) {
+              console.warn(
+                `Warning: ${entry.service}: unresolved placeholder(s) ${entry.variables.map((v) => `\${${v}}`).join(", ")} in ${entry.path} (not set in .env or environment)`,
+              );
+            }
+          }
           // The importer writes the .env it builds from Compose environment values as 0644
           // (#120): tighten it to 0600 like the rest of Flisk writes it.
           tightenEnvFileMode(dir);
@@ -651,6 +663,15 @@ export async function executeImport(
       if ("dir" in report && !report.dryRun) {
         syncImportedPortRanges(report.services, report.dir, importedFiles(run.stdout));
         syncImportedBuildContexts(report.services, report.dir);
+        const envSync = syncImportedEnvPlaceholders(report.services, report.dir);
+        if (envSync.unresolved.length > 0) {
+          const findings = unresolvedEnvPlaceholderFindings(envSync.unresolved);
+          report.coverage = {
+            dropped: [...(report.coverage?.dropped ?? []), ...findings],
+            approximated: report.coverage?.approximated ?? [],
+            byDesign: report.coverage?.byDesign ?? [],
+          };
+        }
         // The importer writes the .env it builds from Compose environment values as 0644
         // (#120): tighten it to 0600 like the rest of Flisk writes it.
         tightenEnvFileMode(report.dir);
