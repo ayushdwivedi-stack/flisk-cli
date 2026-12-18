@@ -5,17 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { DiscoveredResource } from "../../../types/index.js";
+import { makeResource } from "../../../test-support/index.js";
 import { checkUnresolvedPlaceholders } from "../placeholders.js";
-
-function makeResource(name: string, config: Record<string, unknown>): DiscoveredResource {
-  return {
-    name,
-    path: `/tmp/project/services/${name}`,
-    configPath: `/tmp/project/services/${name}/service.json`,
-    config: config as DiscoveredResource["config"],
-  };
-}
 
 describe("checkUnresolvedPlaceholders", () => {
   const dirs: string[] = [];
@@ -34,14 +25,14 @@ describe("checkUnresolvedPlaceholders", () => {
 
   it("passes when manifests contain no ${VAR} placeholders", () => {
     const result = checkUnresolvedPlaceholders("/tmp/project", [
-      makeResource("api", { name: "api", image: "nginx:1.27", env: { DB: "db" } }),
+      makeResource("api", "container", { name: "api", image: "nginx:1.27", env: { DB: "db" } }),
     ]);
     expect(result.didPass).toBe(true);
   });
 
   it("fails when image or command contains unresolved ${VAR} or ${VAR:-default} placeholders", () => {
     const result = checkUnresolvedPlaceholders("/tmp/project", [
-      makeResource("api", {
+      makeResource("api", "container", {
         name: "api",
         image: "nginx:${TAG:-latest}",
         container: { command: ["sh", "-c", "echo ${MISSING_VAR}"] },
@@ -57,7 +48,7 @@ describe("checkUnresolvedPlaceholders", () => {
     writeFileSync(join(dir, ".env"), "API_TOKEN=secret-token\n", "utf-8");
 
     const result = checkUnresolvedPlaceholders(dir, [
-      makeResource("api", {
+      makeResource("api", "container", {
         name: "api",
         image: "nginx:1.27",
         env: { DB: "${DB_HOST}", POSTGRES_PASSWORD: "${DB_PASSWORD}" },
@@ -70,7 +61,7 @@ describe("checkUnresolvedPlaceholders", () => {
 
   it("flags only the actually missing variable when mixed with $${HOME}", () => {
     const result = checkUnresolvedPlaceholders("/tmp/project", [
-      makeResource("api", {
+      makeResource("api", "container", {
         name: "api",
         image: "nginx:1.27",
         command: "echo $${HOME} ${MISSING_VAR}",
